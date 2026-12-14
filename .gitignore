@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.vite/
+*.log
+test-output/
+.env*
+.DS_Store
