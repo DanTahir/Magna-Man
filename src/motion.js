@@ -6,7 +6,7 @@ export const right = yaw => new V(Math.cos(yaw),0,Math.sin(yaw))
 export const UP = new V(0,1,0)
 export const STEP = 1/120
 export const REACH = 96
-export const SPAWN = new V(-11,39,11)
+export const SPAWN = new V(-9.7,39,10.5)
 export const solid = (x,y,z,w,h,d,attach=true) => ({
   x,y,z,w,h,d,lo:[x-w/2,y-h/2,z-d/2],hi:[x+w/2,y+h/2,z+d/2],attach
 })
@@ -124,7 +124,10 @@ export function advance(a,keys,boxes,dt,event=()=>{}){
     if(hit){
       a.hand=-a.hand
       a.rope={...hit,length:hit.dist,age:0}
-      if(a.ground||a.wall)v.y=Math.max(v.y,13)
+      if(a.ground||a.wall){
+        v.y=Math.max(v.y,13)
+        v.addScaledVector(r,clamp(hit.point.clone().sub(p).dot(r)*.42,-9,9))
+      }
       if(v.dot(f)<17)v.addScaledVector(f,Math.min(13,17-v.dot(f)))
       a.ground=false;a.coyote=0;event('catch')
     }else a.delay=.075
@@ -136,15 +139,24 @@ export function advance(a,keys,boxes,dt,event=()=>{}){
     const dist=radial.length()
     radial.normalize()
     // A rope transmits tension only. Reel smoothly for street clearance.
-    const reel=clamp(5.8+(12-p.y)*.68,4,14)
+    const reel=clamp(3.4+(13-p.y)*.74,3.4,14)
     line.length=Math.max(5,Math.min(line.length,dist+.65)-reel*dt)
     v.y-=26*dt
     const pump=wish.lengthSq()?wish:f
     v.addScaledVector(pump,dt*(v.dot(pump)<31?22:8))
-    v.addScaledVector(r,-v.dot(r)*dt*.8)
+    v.addScaledVector(r,-v.dot(r)*dt*2.1)
     if(dist>=line.length-.1){
       const radialSpeed=v.dot(radial)
-      if(radialSpeed>-reel)v.addScaledVector(radial,-reel-radialSpeed)
+      if(radialSpeed>-reel){
+        v.addScaledVector(radial,-reel-radialSpeed)
+        // Shoulder steering redirects part of the sideways pull up the arc.
+        const lateral=v.dot(r)
+        const steer=clamp(lateral,-9,9)-lateral
+        if(Math.abs(steer)>0&&radial.y<-.18){
+          v.addScaledVector(r,steer)
+          v.y-=steer*r.dot(radial)/radial.y
+        }
+      }
     }
     if(p.y<5&&v.y<2)v.y+=dt*48
   }else if(a.ground){
@@ -161,7 +173,7 @@ export function advance(a,keys,boxes,dt,event=()=>{}){
       v.addScaledVector(lateral,-v.dot(lateral)*dt*1.6)
     }
   }
-  v.clampLength(0,52)
+  v.clampLength(0,keys.dive?52:43)
   p.addScaledVector(v,dt)
   if(line){
     const delta=p.clone().sub(line.point), d=delta.length()
@@ -172,7 +184,7 @@ export function advance(a,keys,boxes,dt,event=()=>{}){
     const offset=line.point.clone().sub(p), d=offset.length()
     const blocked=ray(boxes,p,offset.clone().normalize(),d-.08)
     if(blocked||d<4||line.age>2.25||offset.y<1||
-      (line.age>.26&&offset.dot(f)<-9&&v.y>0))detach(a)
+      (line.age>.26&&offset.dot(f)<-6&&v.y>0))detach(a)
   }
   if(Math.abs(p.x)>334||Math.abs(p.z)>334){
     for(const axis of ['x','z'])if(Math.abs(p[axis])>334){

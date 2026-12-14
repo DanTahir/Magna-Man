@@ -1,0 +1,143 @@
+import * as T from 'three'
+import {rng} from './city.js'
+
+const V=T.Vector3
+const axis=new V(0,1,0)
+export function stretch(mesh,from,to,w){
+  const delta=to.clone().sub(from)
+  mesh.position.lerpVectors(from,to,.5)
+  mesh.scale.set(w,delta.length(),w)
+  mesh.quaternion.setFromUnitVectors(axis,delta.normalize())
+}
+
+export function dust(scene,count){
+  const geo=new T.BufferGeometry()
+  const positions=new T.BufferAttribute(new Float32Array(count*3),3)
+  const colors=new T.BufferAttribute(new Float32Array(count*3),3)
+  geo.setAttribute('position',positions)
+  geo.setAttribute('color',colors)
+  const cloud=new T.Points(geo,new T.PointsMaterial({size:.038,vertexColors:true}))
+  cloud.frustumCulled=false
+  scene.add(cloud)
+  const particles=Array.from({length:count},()=>({p:new V(),v:new V(),life:0}))
+  let cursor=0
+  return {
+    burst(pos,color,amount,speed,life,drift=new V()){
+      const c=new T.Color(color)
+      for(let i=0;i<amount;i++){
+        cursor=(cursor+1)%count
+        const bit=particles[cursor]
+        bit.p.copy(pos)
+        bit.v.randomDirection().multiplyScalar(speed*(.25+Math.random()*.75)).add(drift)
+        bit.life=life*(.5+Math.random()*.5)
+        colors.setXYZ(cursor,c.r,c.g,c.b)
+      }
+      colors.needsUpdate=true
+    },
+    tick(dt){
+      particles.forEach(({p,v,life},i)=>{
+        if(life>0){
+          particles[i].life-=dt
+          p.addScaledVector(v,dt);v.y-=dt*5
+          positions.setXYZ(i,p.x,p.y,p.z)
+        }else positions.setXYZ(i,0,-2000,0)
+      })
+      positions.needsUpdate=true
+    }
+  }
+}
+
+export function ironHalo(scene){
+  const rand=rng(826),count=1450, dummy=new T.Object3D()
+  const motes=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial(),count)
+  const seeds=Array.from({length:count},(_,i)=>{
+    motes.setColorAt(i,new T.Color([0xff1837,0xfa3255,0x070c18,0x161227,0x22223b,0xff8465][Math.floor(rand()*6)]))
+    return [rand(),rand()*7,.001+rand()**3*.007,rand()*.25+.04]
+  })
+  motes.frustumCulled=false
+  scene.add(motes)
+  return (t)=>{
+    seeds.forEach(([start,phase,size,rate],i)=>{
+      const u=(start+t*rate*.4)%1, a=phase+t*rate*9+u*7
+      const sign=i%2?1:-1, radius=.055+u*.28
+      const x=sign*(.375+u**1.8*.92)+Math.sin(a)*radius
+      const y=.89+Math.cos(a)*radius+u*(.24+rate*3)-.2*Math.sin(u*4)
+      dummy.position.set(x,y,sign*.2+Math.sin(a*.8)*radius)
+      dummy.rotation.set(a,a*.8,-sign*u)
+      dummy.scale.set(size*(1+u*2),size,size)
+      dummy.updateMatrix()
+      motes.setMatrixAt(i,dummy.matrix)
+    })
+    motes.instanceMatrix.needsUpdate=true
+  }
+}
+
+export function filament(scene){
+  const mesh=(col,r)=>{
+    const m=new T.Mesh(new T.CylinderGeometry(r,r,1,6),new T.MeshBasicMaterial({color:col}))
+    scene.add(m);return m
+  }
+  const cord=mesh(0x1c1228,1.58), strand=mesh(0xff3955,.76)
+  const cap=new T.Mesh(new T.IcosahedronGeometry(.18),new T.MeshBasicMaterial({color:0xffccc7}))
+  scene.add(cap)
+  const bits=new T.InstancedMesh(new T.OctahedronGeometry(),new T.MeshBasicMaterial(),155)
+  bits.frustumCulled=false
+  const o=new T.Object3D()
+  for(let i=0;i<155;i++)bits.setColorAt(i,new T.Color(i%4===0?0xff2244:0x17132e))
+  scene.add(bits)
+  return (from,line,t)=>{
+    bits.visible=cap.visible=cord.visible=strand.visible=!!line
+    if(!line)return
+    const to=from.clone().lerp(line.point,Math.min(1,line.age*18))
+    cap.position.copy(to)
+    stretch(cord,from,to,.024)
+    stretch(strand,from,to,.024)
+    strand.position.x+=.028
+    for(let i=0;i<155;i++){
+      const u=(i/155+t*1.37)%1, r=(.72+Math.sin(i*2.1)*.4)*.079
+      o.position.lerpVectors(from,to,u)
+      const a=u*65+t*12
+      o.position.x+=Math.cos(a)*r
+      o.position.z+=Math.sin(a)*r
+      o.rotation.copy(cord.rotation)
+      o.scale.set(.023,.1,.023)
+      o.updateMatrix()
+      bits.setMatrixAt(i,o.matrix)
+    }
+    bits.instanceMatrix.needsUpdate=true
+  }
+}
+
+export function audioSystem(){
+  let ctx,master,wind,active=true
+  function init(){
+    if(ctx){ctx.resume();return}
+    ctx=new AudioContext()
+    master=ctx.createGain()
+    master.connect(ctx.destination)
+    master.gain.value=active?.34:0
+    const src=ctx.createBufferSource(), filter=ctx.createBiquadFilter()
+    const b=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate)
+    const data=b.getChannelData(0)
+    for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
+    src.buffer=b;src.loop=true
+    wind=ctx.createGain();wind.gain.value=0
+    filter.type='lowpass';filter.frequency.value=730
+    src.connect(filter).connect(wind).connect(master);src.start()
+  }
+  function sound(key){
+    if(!ctx||!active)return
+    const [a,b,duration,type,amount]={
+      catch:[170,1310,.145,'triangle',.38],leap:[216,564,.17,'sine',.27],
+      fire:[620,61,.097,'sawtooth',.17],blade:[1330,82,.27,'triangle',.48],
+      hurt:[110,29,.21,'sawtooth',.32],down:[232,931,.23,'sine',.33],
+      click:[466,699,.13,'sine',.3],land:[105,25,.17,'triangle',.48]
+    }[key]
+    const osc=ctx.createOscillator(),gain=ctx.createGain(),now=ctx.currentTime
+    osc.type=type;osc.frequency.setValueAtTime(a,now);osc.frequency.exponentialRampToValueAtTime(b,now+duration)
+    gain.gain.setValueAtTime(amount,now);gain.gain.exponentialRampToValueAtTime(.001,now+duration)
+    osc.connect(gain).connect(master);osc.start();osc.stop(now+duration)
+  }
+  return {init,sound,wind(speed){if(wind)wind.gain.setTargetAtTime(Math.min(.53,speed**2*.00035),ctx.currentTime,.09)},
+    toggle(){active=!active;init();master.gain.value=active?.34:0;sound('click');return active}}
+}

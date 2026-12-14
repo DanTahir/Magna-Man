@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090c19">
+  <title>Magna-Man</title>
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+  <canvas id="world" aria-label="New Meridian, a three-dimensional city"></canvas>
+  <div id="menu">
+    <div class="shade"></div>
+    <div class="corner location"><img src="./mark.svg" alt="">NEW MERIDIAN <b>//</b> 2089</div>
+    <main>
+      <h1 aria-label="Magna-Man">
+        <svg viewBox="0 0 568 239" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+          <defs>
+            <path id="m" d="M0 100V0H32L54 45 76 0H108V100H79V50L59 88H48L29 50V100Z"/>
+            <path id="a" d="M0 100L32 0H75L107 100H74L69 81H37L32 100ZM43 59H63L53 22Z"/>
+            <path id="n" d="M0 100V0H29L66 53V0H95V100H66L29 48V100Z"/>
+          </defs>
+          <g transform="translate(48 0) skewX(-12)">
+            <g transform="scale(.97 1)">
+              <use href="#m"/><use href="#a" x="110"/>
+              <path transform="translate(219)" d="M16 0H94V25H31V75H66V62H50V42H95V100H16L0 84V16Z"/>
+              <use href="#n" x="321"/><use href="#a" x="418"/>
+            </g>
+            <g transform="translate(0 108) scale(1.29 1.28)" fill="#ff2647">
+              <use href="#m"/><use href="#a" x="110"/><use href="#n" x="219"/>
+              <path d="M324 0H343L325 45H324ZM349 0H363L345 45H331ZM369 0H378L360 45H351Z"/>
+            </g>
+          </g>
+        </svg>
+      </h1>
+      <div class="menuButtons">
+        <button class="major" id="start" disabled><span id="startText">Loading city</span><svg viewBox="0 0 32 24"><path d="M1 12h26m-10-10 11 10-11 10"/></svg></button>
+        <button class="minor" id="controls"><svg viewBox="0 0 30 22"><rect x="1" y="2" width="28" height="18" rx="2"/><path d="M5 7h3m3 0h3m3 0h3m3 0h3M5 11h3m3 0h3m3 0h3m3 0h3M9 15h12"/></svg>Controls</button>
+      </div>
+    </main>
+    <div class="corner foot"><i></i> SYSTEM ONLINE <span></span> V.0.1</div>
+  </div>
+  <button id="audio" aria-label="Toggle sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9z"/><path id="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/></svg><span>Sound on</span></button>
+  <div id="hud" hidden>
+    <canvas id="markers"></canvas><div id="damage"></div>
+    <section class="status"><img src="./mark.svg" alt=""><div><div class="row">SUIT <strong id="hp">100</strong></div><div class="track"><div id="bar"></div></div></div></section>
+    <section class="objective"><small>NEW MERIDIAN</small><br><span id="mission"></span></section>
+    <div id="reticle"></div>
+    <div id="tips">Hold <kbd>RMB</kbd> to swing &nbsp; · &nbsp; <kbd>Space</kbd> to launch &nbsp; · &nbsp; <kbd>Esc</kbd> to pause</div>
+    <div id="notice"></div>
+    <div class="speed"><strong id="speed">0</strong> KM/H <span id="line"></span></div>
+    <div class="ammo">IRON DUST <b>∞</b></div>
+  </div>
+  <div id="overlay" hidden>
+    <section class="panel">
+      <small>MAGNA-MAN <b>//</b> NEW MERIDIAN</small>
+      <h2 id="panelTitle">Controls</h2>
+      <p id="brief">Take down three mercenary teams across the city.</p>
+      <div id="bindings">
+        <div>Move / run up walls<kbd>W A S D</kbd></div>
+        <div>Look / aim<kbd>Mouse</kbd></div>
+        <div>Hold to swing<kbd>Right mouse</kbd></div>
+        <div>Jump / launch off line<kbd>Space</kbd></div>
+        <div>Fire iron dust<kbd>Left mouse</kbd></div>
+        <div>Form and slash sword<kbd>E</kbd></div>
+        <div>Dive<kbd>Shift</kbd></div>
+        <div>Pause / controls<kbd>Esc</kbd></div>
+      </div>
+      <p id="hint">Aim high for a specific wall. Look along a street for assisted swings. Release on the upswing to carry your speed.</p>
+      <div class="options"><button class="major" id="resume">Back</button><button class="minor" id="title">Main menu</button></div>
+    </section>
+  </div>
+  <div id="failure" hidden></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

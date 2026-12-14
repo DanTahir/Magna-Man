@@ -85,7 +85,7 @@ export function poseTitle(hero,t){
   hero.rotation.set(.025,Math.PI-.61,0)
   hero.position.y=.009*Math.sin(t*1.85)
   j.body.rotation.y=.05
-  j.head.rotation.set(-.085,-.41+.025*Math.sin(t*.84),-.08)
+  j.head.rotation.set(-.035,-.18+.025*Math.sin(t*.84),-.08)
   for(const s of [-1,1]){
     const l=s===1?'R':'L'
     j['arm'+l].rotation.set(s===1?-.24:.02,0,s*(.255+.016*Math.sin(t*1.85)))
