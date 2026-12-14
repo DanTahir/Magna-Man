@@ -1,42 +1,61 @@
-import {solid} from './motion.js'
-export function rng(seed){
-  return ()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+import { solid } from './motion.js'
+export function rng(seed) {
+  return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 }
-export function layout(){
-  const random=rng(33), towers=[], decks=[], boxes=[]
-  function add(x,z,w,d,h,base=0,attach=true){
-    const b=solid(x,base+h/2,z,w,h,d,attach)
+export function layout() {
+  const random = rng(33),
+    towers = [],
+    decks = [],
+    boxes = []
+  function add(x, z, w, d, h, base = 0, attach = true) {
+    const b = solid(x, base + h / 2, z, w, h, d, attach)
     boxes.push(b)
-    if(attach)towers.push(b)
+    if (attach) towers.push(b)
     else decks.push(b)
     return b
   }
-  for(let i=-6;i<6;i++)for(let j=-6;j<6;j++){
-    const x=i*52+26,z=j*52+26
-    const w=28+Math.floor(random()*7), d=29+Math.floor(random()*6)
-    let h=22+Math.round((random()**1.55)*103)
-    if(i===-1&&j===0){add(x,z,34,34,38);continue}
-    if((i===0||i===-1)&&j<0)h=[0,56,74,44,81,62,90][-j]-(i===-1?14:0)
-    if(i===1&&j===-2)h=137
-    if(i===-2&&j===-3)h=121
-    if(i===1&&j===-4)h=152
-    if(i===0&&j===0)h=68
-    if(i===-2&&j===1)h=32
-    if(i===2&&j===-2)h=34
-    if(i===0&&j===-3)h=29
-    // Hollow plazas and a cluster of stepped roofs around the central avenue.
-    if((i===1&&j===1)||(i===-2&&j===-1)||(i===2&&j===2))continue
-    if(h>88&&random()<.6){
-      add(x,z,w,d,42)
-      add(x,z,w-6,d-6,h-42,42)
-    }else add(x,z,w,d,h)
-  }
-  for(const [x,z,h,flip] of [[0,-78,21],[0,78,17],[104,-26,25],[-104,130,33],
-    [-156,-78,18],[156,78,22],[-52,-182,20],[78,-52,23,1],[-78,104,17,1],[26,156,22,1]]){
-    add(x,z,flip?7:34,flip?34:7,1.6,h-1.6,false)
+  for (let i = -6; i < 6; i++)
+    for (let j = -6; j < 6; j++) {
+      const x = i * 52 + 26,
+        z = j * 52 + 26
+      const w = 28 + Math.floor(random() * 7),
+        d = 29 + Math.floor(random() * 6)
+      let h = 22 + Math.round(random() ** 1.55 * 103)
+      if (i === -1 && j === 0) {
+        add(x, z, 34, 34, 38)
+        continue
+      }
+      if ((i === 0 || i === -1) && j < 0) h = [0, 56, 74, 44, 81, 62, 90][-j] - (i === -1 ? 14 : 0)
+      if (i === 1 && j === -2) h = 137
+      if (i === -2 && j === -3) h = 121
+      if (i === 1 && j === -4) h = 152
+      if (i === 0 && j === 0) h = 68
+      if (i === -2 && j === 1) h = 32
+      if (i === 2 && j === -2) h = 34
+      if (i === 0 && j === -3) h = 29
+      // Hollow plazas and a cluster of stepped roofs around the central avenue.
+      if ((i === 1 && j === 1) || (i === -2 && j === -1) || (i === 2 && j === 2)) continue
+      if (h > 88 && random() < 0.6) {
+        add(x, z, w, d, 42)
+        add(x, z, w - 6, d - 6, h - 42, 42)
+      } else add(x, z, w, d, h)
+    }
+  for (const [x, z, h, flip] of [
+    [0, -78, 21],
+    [0, 78, 17],
+    [104, -26, 25],
+    [-104, 130, 33],
+    [-156, -78, 18],
+    [156, 78, 22],
+    [-52, -182, 20],
+    [78, -52, 23, 1],
+    [-78, 104, 17, 1],
+    [26, 156, 22, 1],
+  ]) {
+    add(x, z, flip ? 7 : 34, flip ? 34 : 7, 1.6, h - 1.6, false)
   }
   // Two elevated rapid transit lines.
-  add(-156,0,5.5,648,1.7,13,false)
-  add(0,-156,648,5.5,1.7,17,false)
-  return {towers,decks,boxes}
+  add(-156, 0, 5.5, 648, 1.7, 13, false)
+  add(0, -156, 648, 5.5, 1.7, 17, false)
+  return { towers, decks, boxes }
 }
