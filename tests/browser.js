@@ -1,11 +1,14 @@
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { pathToFileURL } from 'node:url'
-import { existsSync } from 'node:fs'
-const server = await createServer({ server: { host: '127.0.0.1', port: 5198 } })
-await server.listen()
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
+
+const live = process.argv.includes('--live')
+const server = live ? null : await createServer({ server: { host: '127.0.0.1', port: 5198 } })
+await server?.listen()
+const url = live ? 'https://dantahir.github.io/Magna-Man/' : server.resolvedUrls.local[0]
+console.log('Testing', url)
 mkdirSync('test-output', { recursive: true })
 const browser = await chromium.launch({
   channel: process.env.BROWSER_CHANNEL || 'msedge',
@@ -25,7 +28,8 @@ try {
   page.on('console', (m) => {
     if (m.type() !== 'debug') console.log(m.text())
   })
-  await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' })
+  const response = await page.goto(url, { waitUntil: 'networkidle' })
+  assert.equal(response.status(), 200)
   await page.waitForTimeout(1600)
   await page.screenshot({ path: 'test-output/title.png' })
   await page.click('#controls')
@@ -89,5 +93,5 @@ try {
   console.log('Browser checks passed')
 } finally {
   await browser.close()
-  await server.close()
+  await server?.close()
 }
