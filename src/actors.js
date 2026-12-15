@@ -114,28 +114,44 @@ export function poseTitle(hero, t) {
 export function poseHero(hero, a, keys, t, dt) {
   const j = hero.j
   const speed = Math.hypot(a.v.x, a.v.z)
-  const angle = !a.fire && !a.blade && speed > 2 ? Math.atan2(a.v.x, -a.v.z) : keys.yaw
+  // Keep the world heading separate from Euler decomposition of the flight pose.
+  // Local forward is -Z. At a vertical apex retain the last horizontal bearing.
+  const flight = a.rope || (!a.ground && !a.wall)
+  const previous = hero.userData.heading ?? -keys.yaw
+  const velocityYaw = Math.atan2(-a.v.x, -a.v.z)
+  let heading
+  if (flight) heading = speed > 0.05 ? velocityYaw : previous
+  else {
+    const target = a.wall
+      ? Math.atan2(a.wall.x, a.wall.z)
+      : !a.fire && !a.blade && speed > 2
+        ? velocityYaw
+        : -keys.yaw
+    const delta = Math.atan2(Math.sin(target - previous), Math.cos(target - previous))
+    heading = previous + delta * (1 - Math.exp(-dt * 19))
+  }
+  hero.userData.heading = heading
   const running = a.ground || a.wall
   const stride = running ? Math.sin(t * 14) * clamp((a.wall ? 16 : speed) / 10, 0, 1) : 0
   hero.position.copy(a.p)
-  hero.position.y -= 0.98 - (running ? 0.055 * Math.abs(stride) : 0) + a.land * 0.15
-  const face = a.wall ? Math.atan2(-a.wall.x, a.wall.z) : angle
-  hero.rotation.y +=
-    Math.atan2(Math.sin(-face - hero.rotation.y), Math.cos(-face - hero.rotation.y)) *
-    (1 - Math.exp(-dt * 17))
-  const tilt = a.wall
-    ? -0.19
-    : a.ground
-      ? (-0.14 * speed) / 14
-      : a.rope
-        ? clamp(a.v.y / 49, -0.52, 0.51)
-        : keys.dive
-          ? -1.25
-          : -0.31
-  hero.rotation.x = hero.rotation.z = 0
-  j.body.rotation.set(0, a.blade ? Math.sin(9 * a.blade) * 0.56 : 0, 0)
+  const tilt =
+    a.wall && !a.rope
+      ? -0.19
+      : a.ground
+        ? (-0.14 * speed) / 14
+        : a.rope
+          ? clamp(a.v.y / 49, -0.52, 0.51)
+          : keys.dive
+            ? -1.25
+            : -0.31
+  const bank = a.rope ? -a.hand * clamp(a.rope.age * 1.6, 0, 0.15) : 0
+  const lean = T.MathUtils.damp(hero.userData.bank || 0, bank, 11, dt)
+  hero.userData.bank = lean
+  hero.rotation.set(tilt, heading, lean, 'YXZ')
+  hero.position.add(new V(0, -0.98, 0).applyQuaternion(hero.quaternion))
+  hero.position.y += (running ? 0.055 * Math.abs(stride) : 0) - a.land * 0.15
+  j.body.rotation.set(0, !flight && a.blade ? Math.sin(9 * a.blade) * 0.56 : 0, 0)
   j.head.rotation.set(-tilt * 0.55 + keys.pitch * 0.38, 0, 0)
-  hero.rotateX(tilt)
   hero.updateMatrixWorld()
   const blend = 1 - Math.exp(-dt * 21)
   for (const s of [-1, 1]) {

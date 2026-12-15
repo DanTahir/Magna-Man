@@ -145,6 +145,7 @@ export function game(world, camera, city, models, audio, end) {
     $('notice').textContent = ''
     $('tips').innerHTML = tip
     hero.rotation.set(0, 0, 0)
+    hero.userData.heading = hero.userData.bank = 0
     fight.reset()
   }
   function chase(dt) {
