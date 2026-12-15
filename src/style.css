@@ -420,3 +420,76 @@ kbd {
     padding: 20px;
   }
 }
+
+#showroom {
+  display: flex;
+  padding: 10px 0;
+  opacity: 1;
+  font-size: 13px;
+}
+#showroom:hover {
+  color: var(--mint);
+}
+#gallery {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+#gallery:active {
+  cursor: grabbing;
+}
+.exhibit {
+  position: absolute;
+  left: 5vw;
+  top: 5vh;
+  text-shadow: 0 3px 14px #040610;
+}
+.exhibit h2 {
+  font-size: clamp(30px, 6.3vh, 90px);
+}
+#closeGallery {
+  position: absolute;
+  right: 5vw;
+  top: 5vh;
+  font-size: 14px;
+}
+.cycle {
+  position: absolute;
+  bottom: 4vh;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2vw;
+  font: 12px var(--mono);
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.cycle button {
+  border: 1px solid #ffffff4d;
+  width: 50px;
+  height: 48px;
+  background: #14224287;
+  font-size: 22px;
+}
+.cycle button:hover,
+#closeGallery:hover {
+  background: var(--red);
+}
+@media (max-width: 650px) {
+  #showroom {
+    bottom: 2vh;
+  }
+  .cycle {
+    font-size: 10px;
+  }
+  .cycle button {
+    width: 35px;
+  }
+  .exhibit small {
+    letter-spacing: 0.03em;
+    font-size: 9px;
+  }
+}

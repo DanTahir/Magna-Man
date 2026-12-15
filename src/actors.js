@@ -1,3 +1,4 @@
+import { attributes, surface } from './finishes.js'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -6,19 +7,19 @@ import { forward, clamp } from './motion.js'
 const V = T.Vector3
 const identity = new T.Quaternion()
 const down = new V(0, -1, 0)
-const pivots = { body: [0, 1, 0], head: [0, 1.62, 0], sword: [0.29, 0.78, 0] }
+const pivots = { body: [0, 1, 0], head: [0, 1.62, 0], sword: [0.24, 0.77, 0] }
 for (const s of [-1, 1]) {
   const l = s < 0 ? 'L' : 'R'
-  pivots['arm' + l] = [s * 0.29, 1.46, 0]
-  pivots['fore' + l] = [s * 0.29, 1.15, 0]
-  pivots['leg' + l] = [s * 0.1, 0.95, 0]
-  pivots['shin' + l] = [s * 0.1, 0.52, 0]
+  pivots['arm' + l] = [s * 0.24, 1.48, 0]
+  pivots['fore' + l] = [s * 0.24, 1.16, 0]
+  pivots['leg' + l] = [s * 0.097, 0.95, 0]
+  pivots['shin' + l] = [s * 0.097, 0.52, 0]
 }
 
 // Bake Sculta's shared primitives into a mesh per joint. Per-vertex glow preserves
 // illuminated inlays without a draw call for each material on each character.
 export async function loadModels() {
-  const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/cast.glb')
+  const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/cast.glb?v=2')
   const library = {}
   scene.updateMatrixWorld()
   for (const model of scene.children) {
@@ -28,24 +29,15 @@ export async function loadModels() {
       joint.traverse((o) => {
         if (!o.isMesh) return
         const g = o.geometry.clone().applyMatrix4(o.matrixWorld)
-        const m = o.material,
-          n = g.attributes.position.count
-        const c = new Float32Array(3 * n),
-          e = new Float32Array(3 * n),
-          tint = new Float32Array(n)
-        for (let i = 0; i < n; i++) {
-          m.color.toArray(c, i * 3)
-          m.emissive.toArray(e, i * 3)
-          tint[i] = ['paint', 'coat'].includes(m.name) ? 1 : 0
-        }
-        g.setAttribute('color', new T.BufferAttribute(c, 3))
-        g.setAttribute('glow', new T.BufferAttribute(e, 3))
-        g.setAttribute('tint', new T.BufferAttribute(tint, 1))
+        attributes(g, o.material)
         parts.push(g)
       })
       const name = joint.name.split('_')[1]
       bones[name] = mergeGeometries(parts)
-      const p = pivots[name] || [0, 0, 0]
+      const p =
+        ['courier', 'local'].includes(model.name) && /^(arm|fore)/.test(name)
+          ? [name.endsWith('L') ? -0.21 : 0.21, name.startsWith('arm') ? 1.39 : 1.145, 0]
+          : pivots[name] || [0, 0, 0]
       bones[name].translate(-p[0], -p[1], -p[2])
     }
   }
@@ -53,27 +45,7 @@ export async function loadModels() {
   function material(name, color) {
     const id = name + color
     if (materials[id]) return materials[id]
-    const m = new T.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: name === 'hero' ? 0.4 : 0.64,
-      metalness: 0.23,
-    })
-    m.onBeforeCompile = (shader) => {
-      shader.uniforms.trim = { value: new T.Color(color) }
-      shader.vertexShader =
-        'attribute float tint; attribute vec3 glow; varying vec3 vGlow; uniform vec3 trim;\n' +
-        shader.vertexShader.replace(
-          '#include <color_vertex>',
-          '#include <color_vertex>\nvGlow=glow; vColor.rgb=mix(vColor.rgb,trim,tint);'
-        )
-      shader.fragmentShader =
-        'varying vec3 vGlow;\n' +
-        shader.fragmentShader.replace(
-          '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vGlow*1.65;'
-        )
-    }
-    return (materials[id] = m)
+    return (materials[id] = surface(name, color))
   }
   function actor(name, color = 0xffffff) {
     const group = new T.Group(),
@@ -83,13 +55,22 @@ export async function loadModels() {
       mesh.position.fromArray(pivots[key] || [0, 0, 0])
       group.add(mesh)
     }
-    if (name === 'hero') {
+    if (joints.legR) {
       for (const side of ['L', 'R']) {
-        joints['arm' + side].attach(joints['fore' + side])
+        joints['arm' + side]?.attach(joints['fore' + side])
         joints['leg' + side].attach(joints['shin' + side])
       }
+    }
+    if (joints.sword) {
       joints.foreR.attach(joints.sword)
       joints.sword.visible = false
+    }
+    if (name === 'courier' || name === 'local') {
+      for (const s of [-1, 1]) {
+        const side = s === 1 ? 'R' : 'L'
+        joints['arm' + side].position.set(s * 0.21, 1.39, 0)
+        joints['fore' + side].position.set(0, -0.245, 0)
+      }
     }
     group.j = joints
     return group
@@ -217,8 +198,15 @@ export function wrist(hero, s) {
 export function walk(actor, t, pace) {
   for (const s of [-1, 1]) {
     const side = s === 1 ? 'R' : 'L'
-    actor.j['leg' + side].rotation.x = s * Math.sin(t) * pace
+    const step = s * Math.sin(t)
+    actor.j['leg' + side].rotation.x = (0.18 + step) * pace
+    const shin = actor.j['shin' + side]
+    if (shin) shin.rotation.x = -pace * (0.22 + Math.max(0, -Math.cos(t) * s) * 1.05)
     const arm = actor.j['arm' + side]
-    if (arm) arm.rotation.x = -s * Math.sin(t) * pace
+    if (arm) {
+      arm.rotation.set(-0.13 - step * pace * 0.84, 0, s * 0.12)
+      actor.j['fore' + side].rotation.x = 0.29 + pace * 0.27
+    }
   }
+  if (actor.j.head) actor.j.head.rotation.y = Math.sin(0.35 * t) * 0.16
 }

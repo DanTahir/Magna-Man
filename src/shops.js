@@ -61,10 +61,10 @@ export function shops(scene, towers) {
       const angle = (side * Math.PI) / 2,
         s = Math.sin(angle),
         c = Math.cos(angle)
-      const dx = b.x + s * (b.w * 0.5 + 0.063),
-        dz = b.z + c * (b.d * 0.5 + 0.063)
+      const dx = b.x + s * (b.w * 0.5 + 0.408),
+        dz = b.z + c * (b.d * 0.5 + 0.408)
       const t = (rnd() - 0.5) * 15
-      panel(8.4, 1.82, dx + t * c, 5.84, dz - t * s, angle, Math.floor(rnd() * 8))
+      panel(8.4, 1.82, dx + t * c, 5.77, dz - t * s, angle, Math.floor(rnd() * 8))
       for (const off of [-11, 11]) {
         const x = dx + c * off + s * 0.6,
           z = dz - s * off + c * 0.6

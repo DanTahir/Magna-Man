@@ -1,3 +1,6 @@
+import { film } from './film.js'
+import { gallery } from './gallery.js'
+import { lightProbe } from './finishes.js'
 import * as T from 'three'
 import { loadModels, poseTitle } from './actors.js'
 import { layout } from './city.js'
@@ -15,12 +18,19 @@ let state = 'menu',
 async function boot() {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.autoClear = false
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
   const world = new T.Scene(),
     camera = new T.PerspectiveCamera(52, 1, 0.075, 960)
   const portrait = new T.Scene(),
     lens = new T.PerspectiveCamera(36, 1, 0.05, 30)
+  world.environment = portrait.environment = lightProbe(renderer)
+  world.environmentIntensity = 0.62
+  portrait.environmentIntensity = 0.65
   const city = layout(),
     models = await loadModels()
+  const post = film(renderer),
+    exhibit = gallery(models, world.environment, menuScreen)
   const sky = environment(world, city, models)
   const traffic = streets(world, models)
   const audio = audioSystem()
@@ -30,15 +40,28 @@ async function boot() {
   const halo = ironHalo(portrait)
   const suit = models.actor('hero')
   portrait.add(suit)
+  suit.traverse((o) => {
+    if (o.isMesh) o.castShadow = o.receiveShadow = true
+  })
   portrait.add(new T.HemisphereLight(0xffedf4, 0x7a7da6, 1.58))
   function light(color, intensity, x, y, z) {
     const l = new T.DirectionalLight(color, intensity)
     l.position.set(x, y, z)
+    if (z > 0) {
+      l.castShadow = true
+      l.shadow.mapSize.set(1024, 1024)
+      Object.assign(l.shadow.camera, { left: -1.2, right: 1.2, bottom: -1.6, top: 1.6, near: 0.6, far: 16 })
+      l.target.position.y = 1.0
+      portrait.add(l.target)
+      l.shadow.normalBias = 0.003
+      l.shadow.bias = -0.00016
+      l.shadow.radius = 2.4
+    }
     portrait.add(l)
   }
-  light(0xffeeed, 2.4, -4, 5, 4)
-  light(0xff2251, 5.7, -4, 4, -3)
-  light(0x4acfff, 4.8, 4, 2, -1.5)
+  light(0xffeeed, 1.84, -4, 5, 4)
+  light(0xff2251, 4.55, -4, 4, -3)
+  light(0x4acfff, 3.6, 4, 2, -1.5)
   light(0xffb892, 2, 0, 3, -4)
   let px = 0,
     py = 0
@@ -46,9 +69,15 @@ async function boot() {
     px = e.clientX / innerWidth - 0.5
     py = e.clientY / innerHeight - 0.5
   })
+  let quality = 1,
+    average = 0.016,
+    stable = 0
   function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6))
+    renderer.setPixelRatio(
+      quality * Math.min(devicePixelRatio, 1.6, Math.sqrt(2900000 / (innerWidth * innerHeight)))
+    )
     renderer.setSize(innerWidth, innerHeight, false)
+    post.resize()
     camera.aspect = lens.aspect = innerWidth / innerHeight
     camera.updateProjectionMatrix()
     lens.updateProjectionMatrix()
@@ -90,6 +119,7 @@ async function boot() {
   }
   function menuScreen() {
     state = 'menu'
+    $('gallery').hidden = true
     play.hide()
     $('menu').hidden = $('audio').hidden = false
     $('overlay').hidden = $('hud').hidden = true
@@ -138,6 +168,12 @@ async function boot() {
     $('audio').querySelector('span').textContent = enabled ? 'Sound on' : 'Sound off'
     $('waves').setAttribute('d', enabled ? 'M16 8q4 4 0 8M19 5q7 7 0 14' : 'M16 9l6 6m0-6-6 6')
   }
+  $('showroom').onclick = () => {
+    state = 'showroom'
+    $('menu').hidden = $('audio').hidden = true
+    $('gallery').hidden = false
+    exhibit.open()
+  }
   $('start').onclick = () => start()
   $('title').onclick = menuScreen
   $('controls').onclick = () => panel('controls')
@@ -150,6 +186,11 @@ async function boot() {
   }
   document.addEventListener('keydown', (e) => {
     if (e.repeat) return
+    if (state === 'showroom') {
+      if (e.code === 'Escape') menuScreen()
+      if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') exhibit.step(e.code === 'ArrowRight' ? 1 : -1)
+      return
+    }
     if (e.code === 'Escape' || e.code === 'KeyP') {
       if (state === 'play') panel('pause')
       else if (state === 'controls') menuScreen()
@@ -192,7 +233,31 @@ async function boot() {
   })
   function frame(now) {
     const dt = Math.min(0.066, (now - last) * 0.001)
+    // Wait for shader compilation and isolated hitches before adjusting resolution.
+    average += 0.05 * (dt - average)
+    if (++stable > 130) {
+      const next =
+        average > 0.028
+          ? Math.max(0.67, quality - 0.11)
+          : average < 0.018
+            ? Math.min(1, quality + 0.11)
+            : quality
+      if (next !== quality) {
+        quality = next
+        resize()
+      }
+      stable = 0
+    }
     last = now
+    if (state === 'showroom') {
+      time += dt
+      exhibit.update(time, dt)
+      post.begin()
+      renderer.render(exhibit.scene, exhibit.camera)
+      post.end(exhibit.camera)
+      requestAnimationFrame(frame)
+      return
+    }
     const menu = state === 'menu' || state === 'controls'
     if (!menu && state !== 'play') {
       requestAnimationFrame(frame)
@@ -202,13 +267,14 @@ async function boot() {
     if (menu) titleScene()
     else play.tick(dt)
     traffic(camera, time)
-    sky(camera, time, menu)
-    renderer.clear()
+    sky(camera, time, menu, renderer)
+    post.begin()
     renderer.render(world, camera)
     if (menu) {
       renderer.clearDepth()
       renderer.render(portrait, lens)
     }
+    post.end(menu ? lens : camera)
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)

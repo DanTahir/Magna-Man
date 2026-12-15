@@ -16,7 +16,25 @@ export function dust(scene, count) {
   const colors = new T.BufferAttribute(new Float32Array(count * 3), 3)
   geo.setAttribute('position', positions)
   geo.setAttribute('color', colors)
-  const cloud = new T.Points(geo, new T.PointsMaterial({ size: 0.038, vertexColors: true }))
+  const sprite = new T.PointsMaterial({
+    size: 0.045,
+    vertexColors: true,
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+  })
+  sprite.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `
+      #include <color_fragment>
+      float r=length(gl_PointCoord-.5);
+      diffuseColor.rgb *= 2.5;
+      diffuseColor.a*=1.-smoothstep(.06,.49,r);
+    `
+    )
+  }
+  const cloud = new T.Points(geo, sprite)
   cloud.frustumCulled = false
   scene.add(cloud)
   const particles = Array.from({ length: count }, () => ({ p: new V(), v: new V(), life: 0 }))
@@ -105,7 +123,7 @@ export function filament(scene) {
     cap.position.copy(to)
     stretch(cord, from, to, 0.024)
     stretch(strand, from, to, 0.024)
-    strand.position.x += 0.028
+    strand.position.add(new V(0.029, 0, 0).applyQuaternion(cord.quaternion))
     for (let i = 0; i < 155; i++) {
       const u = (i / 155 + t * 1.37) % 1,
         r = (0.72 + Math.sin(i * 2.1) * 0.4) * 0.079

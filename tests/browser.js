@@ -32,6 +32,20 @@ try {
   assert.equal(response.status(), 200)
   await page.waitForTimeout(1600)
   await page.screenshot({ path: 'test-output/title.png' })
+  await page.click('#showroom')
+  for (const subject of ['car', 'touring', 'hero', 'merc', 'courier', 'local']) {
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: 'test-output/' + subject + '.png' })
+    if (subject === 'car') {
+      await page.mouse.move(760, 430)
+      await page.mouse.down()
+      await page.mouse.move(922, 430, { steps: 6 })
+      await page.mouse.up()
+      await page.screenshot({ path: 'test-output/rear.png' })
+    }
+    await page.click('#nextModel')
+  }
+  await page.click('#closeGallery')
   await page.click('#controls')
   assert.equal(await page.textContent('#panelTitle'), 'Controls')
   await page.click('#resume')
@@ -57,6 +71,10 @@ try {
   })
   await frames(10)
   await page.screenshot({ path: 'test-output/swing.png' })
+  await page.mouse.move(1010, 411, { steps: 5 })
+  await frames(5)
+  await page.mouse.move(760, 419, { steps: 5 })
+  await frames(4)
   await page.mouse.up({ button: 'right' })
   await page.keyboard.press('Space')
   await page.mouse.down()

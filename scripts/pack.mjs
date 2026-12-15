@@ -23,7 +23,7 @@ const html = read('dist/index.html')
     return '<style>' + css + '</style>'
   })
   .replace(/<script type="module" crossorigin src="([^"]+)"><\/script>/, (_, path) => {
-    const js = read('dist/' + path).replace('./models/cast.glb', data('models/cast.glb', 'model/gltf-binary'))
+    const js = read('dist/' + path).replace('./models/cast.glb?v=2', data('models/cast.glb', 'model/gltf-binary'))
     return '<script type="module">' + js.replace(/<\/script/gi, '<\\/script') + '</script>'
   })
 assert(html.includes('data:model/gltf-binary;') && html.includes('data:font/woff2;'))

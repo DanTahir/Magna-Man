@@ -39,9 +39,14 @@
         <button class="minor" id="controls"><svg viewBox="0 0 30 22"><rect x="1" y="2" width="28" height="18" rx="2"/><path d="M5 7h3m3 0h3m3 0h3m3 0h3M5 11h3m3 0h3m3 0h3m3 0h3M9 15h12"/></svg>Controls</button>
       </div>
     </main>
-    <div class="corner foot"><i></i> SYSTEM ONLINE <span></span> V.0.1</div>
+    <button id="showroom" class="corner foot"><i></i> Showroom <span></span> ↗</button>
   </div>
   <button id="audio" aria-label="Toggle sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9z"/><path id="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/></svg><span>Sound on</span></button>
+  <div id="gallery" hidden>
+    <div class="exhibit"><small id="modelLabel"></small><h2 id="modelName"></h2></div>
+    <button id="closeGallery">Close &nbsp; ×</button>
+    <div class="cycle"><button id="prevModel" aria-label="Previous model">←</button> Drag to rotate &nbsp; / &nbsp; Scroll to zoom <button id="nextModel" aria-label="Next model">→</button></div>
+  </div>
   <div id="hud" hidden>
     <canvas id="markers"></canvas><div id="damage"></div>
     <section class="status"><img src="./mark.svg" alt=""><div><div class="row">SUIT <strong id="hp">100</strong></div><div class="track"><div id="bar"></div></div></div></section>
