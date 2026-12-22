@@ -1,12 +1,18 @@
 import * as T from 'three'
 import { rng } from './city.js'
 import { solid } from './motion.js'
+import { crown } from './landmarks.js'
+import { marketDistrict } from './markets.js'
 import { assemblage } from './district.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-export function architecture(scene, city, { kit, ad }) {
+export function architecture(scene, city, assets) {
+  const { kit, ad } = assets
   const { place, blocks, build } = assemblage(scene, kit)
   Object.assign(blocks, {
+    jade: 0x63ffc7,
+    gold: 0xffcb79,
+    timber: 0x784533,
     frame: 0x313945,
     slab: 0x89939c,
     ledge: 0x101822,
@@ -34,36 +40,8 @@ export function architecture(scene, city, { kit, ad }) {
     const roof = !city.towers.some((o) => o.x === x && o.z === z && o.y > b.y)
     const style = b.style
     const accent = ['rose', 'hot', 'cyan', 'ice', 'cyan'][style]
-    if (roof && top > 65 && (top > 104 || rnd() > 0.55)) {
-      const scale = 0.64 + rnd() * 0.61
-      const type = style === 1 || style === 3 ? 'Relay' : style === 2 ? 'Orbit' : 'Beacon'
-      place(type, x, top, z, 0, scale, scale, scale)
-      const volume = (u, v, size, low, high, depth = size) =>
-        city.boxes.push(
-          solid(
-            x + scale * u,
-            top + ((low + high) * scale) / 2,
-            z + scale * v,
-            size * scale,
-            (high - low) * scale,
-            depth * scale,
-            false
-          )
-        )
-      if (type === 'Orbit') {
-        volume(0, 0, 7.3, 0, 11)
-        volume(0, 0, 12.5, 11, 15)
-        volume(0, 0, 4.65, 15, 20)
-        volume(0, 0, 0.64, 20, 32.8)
-      } else if (type === 'Relay') {
-        volume(0, 0, 12.1, 0, 8.8, 9)
-        for (const sign of [-1, 1]) volume(4 * sign, 0, 3.3, 8.8, 26, 5)
-      } else {
-        volume(0, 0, 9.8, 0, 7.6)
-        volume(0, 0, 1.3, 7.6, 28.2)
-      }
-    }
-    if (roof && !(x === 130 && z === -78)) {
+    if (roof) crown(place, city, b)
+    if (roof && top < 60 && !(x === -26 && z === -26) && !(x === 130 && z === -78)) {
       for (let i = 0; i < 2; i++) {
         const bx = x - 6.7,
           bz = z + 5 + i * 3.43
@@ -85,6 +63,7 @@ export function architecture(scene, city, { kit, ad }) {
       face('ledge', 0, top - 0.67, 0.11, width + 0.15, 1.29, 0.54)
       face('slab', 0, top - 0.08, 0.18, width + 0.35, 0.165, 0.56)
       face(accent, 0, top - 0.359, 0.4, width, 0.069, 0.09)
+      if (i === b.marketSide) continue
       for (const sign of [-1, 1]) {
         face(
           'Pier' + [0, 1, 2, 0, 1][style],
@@ -129,12 +108,12 @@ export function architecture(scene, city, { kit, ad }) {
       }
 
       // A few art-directed placements on the opening route. Other screens follow the district seed.
-      const avenue = (x === 26 && z === -26 && i === 3) || (x === -26 && z === -78 && i === 1)
-      if (H > 20 && (avenue || rnd() < 0.175)) {
-        const n = avenue ? (x > 0 ? 0 : 1) : Math.floor(rnd() * 4)
+      const avenue = (x === -26 && z === -26 && i === 1) || (x === 26 && z === -78 && i === 3)
+      if (!(x === -26 && z === -78 && i === 0) && H > 20 && (avenue || rnd() < 0.175)) {
+        const n = avenue ? (x > 0 ? 1 : 0) : Math.floor(rnd() * 4)
         const ht = avenue ? 29 : Math.min(H - 3, 15 + rnd() * 16),
           wd = ht * 0.5
-        const mid = avenue ? (x > 0 ? 35 : 39) : top - ht * 0.5 - 2.4
+        const mid = avenue ? (x > 0 ? 42 : 25.8) : top - ht * 0.5 - 2.4
         const u = avenue ? (x > 0 ? 5 : -3) : (rnd() - 0.5) * 6
         face('ledge', u, mid, 0.76, wd + 0.65, ht + 0.71, 0.79)
         panel(...point(u, mid, 1.17), a, wd, ht, n)
@@ -157,10 +136,10 @@ export function architecture(scene, city, { kit, ad }) {
     mergeGeometries(ads),
     new T.ShaderMaterial({
       uniforms: { poster: { value: ad }, time: { value: 0 } },
-      vertexShader: `varying vec2 vUv;varying float dist;void main(){
-      vUv=uv;dist=distance(position,cameraPosition);
+      vertexShader: `varying vec3 pos;varying vec2 vUv;varying float dist;void main(){
+      pos=position;vUv=uv;dist=distance(position,cameraPosition);
       gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 vUv;varying float dist;uniform sampler2D poster;uniform float time;
+      fragmentShader: `varying vec3 pos;varying vec2 vUv;varying float dist;uniform sampler2D poster;uniform float time;
       void main(){
         if(dist<1.3)discard;
         vec3 c=texture2D(poster,vUv).rgb*1.62;
@@ -168,7 +147,10 @@ export function architecture(scene, city, { kit, ad }) {
         c*=1.+s*.18*sin(vUv.y*3280.);
         c+=.13*smoothstep(.906,1.,cos(vUv.y*3.14159-time*.61))*c;
         c+=vec3(.005,.011,.02);
-        gl_FragColor=vec4(mix(c,vec3(.039,.083,.155),1.-exp(-.000055*dist*dist)),1.);
+        float light=pow(max(0.,dot(normalize(pos-cameraPosition),normalize(vec3(.15,.17,-1.)))),8.);
+        float high=smoothstep(0.,126.,pos.y);
+        vec3 haze=mix(vec3(.026,.084,.147),vec3(.10,.155,.265),high)+vec3(.62,.15,.072)*light*(.2+.8*high);
+        gl_FragColor=vec4(mix(c,haze,1.-exp(-.000043*dist*dist)),1.);
       }`,
     })
   )
@@ -207,8 +189,10 @@ export function architecture(scene, city, { kit, ad }) {
   }
   const trams = Array.from({ length: 6 }, () => place('Rail', 0, 0, 0))
   const couriers = Array.from({ length: 34 }, () => place('Skiff', 0, 0, 0))
+  const updateMarkets = marketDistrict(scene, city, place, assets)
   const draw = build()
   return (camera, t) => {
+    updateMarkets(t)
     panels.material.uniforms.time.value = t
     trams.forEach((m, i) => {
       const x = ((t * 26 + (i % 3) * 17.8 + (i < 3 ? 415 : 53)) % 644) - 322

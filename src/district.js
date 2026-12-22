@@ -29,21 +29,31 @@ export async function district() {
     tex.wrapS = tex.wrapT = T.RepeatWrapping
     return tex
   }
-  const [asset, panorama, ad, stores, concrete, concreteNormal, asphalt, asphaltNormal] = await Promise.all([
-    new GLTFLoader().loadAsync(base + 'models/meridian.glb'),
-    new HDRLoader().loadAsync(base + 'textures/industrial_sunset_02_puresky_2k.hdr'),
-    load('campaigns.png'),
-    load('shops.png'),
-    load('concrete_wall_007_diff_1k.jpg'),
-    load('concrete_wall_007_nor_gl_1k.jpg'),
-    load('asphalt_02_diff_1k.jpg'),
-    load('asphalt_02_nor_gl_1k.jpg'),
-  ])
+  const [kits, panorama, ad, stores, circuit, canopy, concrete, concreteNormal, asphalt, asphaltNormal] =
+    await Promise.all([
+      Promise.all(
+        ['meridian', 'landmarks', 'market'].map((name) =>
+          new GLTFLoader().loadAsync(base + 'models/' + name + '.glb')
+        )
+      ),
+      new HDRLoader().loadAsync(base + 'textures/industrial_sunset_02_puresky_2k.hdr'),
+      load('campaigns.png'),
+      load('shops.png'),
+      load('circuit.png'),
+      load('canopy.png'),
+      load('concrete_wall_007_diff_1k.jpg'),
+      load('concrete_wall_007_nor_gl_1k.jpg'),
+      load('asphalt_02_diff_1k.jpg'),
+      load('asphalt_02_nor_gl_1k.jpg'),
+    ])
   panorama.wrapS = T.RepeatWrapping
-  ad.colorSpace = stores.colorSpace = T.SRGBColorSpace
-  asset.scene.updateMatrixWorld()
-  const kit = Object.fromEntries(asset.scene.children.map((o) => [o.name, bake(o)]))
-  return { kit, panorama, ad, stores, concrete, concreteNormal, asphalt, asphaltNormal }
+  for (const atlas of [ad, stores, circuit, canopy]) atlas.colorSpace = T.SRGBColorSpace
+  const kit = {}
+  for (const { scene } of kits) {
+    scene.updateMatrixWorld()
+    for (const part of scene.children) kit[part.name] = bake(part)
+  }
+  return { kit, panorama, ad, stores, circuit, canopy, concrete, concreteNormal, asphalt, asphaltNormal }
 }
 
 // Fitted to the exterior of each building. Each module has a conservative
@@ -90,7 +100,7 @@ export function assemblage(scene, kit) {
       if (!kit[name]) {
         const colors = new Float32Array(3 * geometry.attributes.position.count)
         const c = new T.Color(blocks[name]).multiplyScalar(
-          ['cyan', 'hot', 'rose', 'ice'].includes(name) ? 3.2 : 1
+          ['cyan', 'hot', 'rose', 'ice', 'jade', 'gold'].includes(name) ? 3.2 : 1
         )
         for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i)
         geometry.setAttribute('color', new T.BufferAttribute(colors, 3))
@@ -109,9 +119,24 @@ export function assemblage(scene, kit) {
       : 0.51 * Math.hypot(w, h, d)
     const center = batch.geometry.boundingSphere.center.clone().applyMatrix4(matrix)
     const limit =
-      ({ Beacon: 265, Relay: 285, Orbit: 285, Vend: 47, Transit: 89, Cooler: 85, Terrace: 105, Sill: 100 }[
-        name
-      ] || 148) + radius
+      ({
+        Solar: 320,
+        Spinnaker: 320,
+        Vortex: 330,
+        Meridian: 320,
+        Sakura: 108,
+        Stand0: 64,
+        Stand1: 64,
+        Stand2: 64,
+        Beacon: 265,
+        Relay: 285,
+        Orbit: 285,
+        Vend: 47,
+        Transit: 89,
+        Cooler: 85,
+        Terrace: 105,
+        Sill: 100,
+      }[name] || 148) + radius
     batch.list.push({
       mobile: name === 'Rail' || name === 'Skiff',
       matrix,

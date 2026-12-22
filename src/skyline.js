@@ -151,6 +151,27 @@ void main(){
     }
     float fresnel=pow(1.-abs(dot(vN,dir)),3.);
     vec3 base=vec3(.005,.014,.024)+mirrored*(.28+.44*fresnel)*(.39+loft*.63)*(.86+streak*.23);
+    // Coloured architectural glass, bronze brise-soleil and pale stone
+    // spandrels give adjacent towers different readings at street distance.
+    if(kind==0.){
+      vec3 dye=style==0.?vec3(.69,1.25,1.27):style==1.?vec3(1.69,1.04,.68):
+               style==2.?vec3(.86,1.02,1.45):style==3.?vec3(1.32,1.1,1.05):vec3(1.08,.72,1.46);
+      base*=mix(vec3(1.),dye,.62+.31*seed);
+      if(style==3.||style==0.){
+        float tile=texture2D(concrete,vec2(u,y)*.132).r;
+        vec3 ceramic=style==3.?vec3(.33,.276,.205):vec3(.072,.162,.173);
+        metal=mix(metal,tile*ceramic*(.39+.92*loft),.79);
+        metal*=.62+.38*smoothstep(.01,.17,f.y);
+      }
+      if(style==1.) {
+        float slot=grid(uv.x,.044);
+        metal*=vec3(2.1,1.1,.83);
+        base+=vec3(.19,.094,.061)*slot*(.15+loft);
+      }
+      // A broad moving reflection crosses the upper glass in broken bands.
+      float catchLight=pow(max(0.,dot(reflect(dir,vN),normalize(vec3(.15,.19,-1.)))),21.);
+      base+=vec3(.91,.33,.092)*catchLight*loft*(.39+.61*bay);
+    }
     c=mix(metal,base,glass);
     float blinds=mix(1.,.32,grid(uv.y*19.,.22)*step(.69,bay)*step(.48,f.y));
     c+=room*lit*glass*blinds;

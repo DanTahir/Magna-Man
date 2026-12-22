@@ -10,11 +10,29 @@ Magna-Man can shape iron through touch. His wrist dispensers feed an unlimited s
 
 ## Two ways to play
 
-The **Blender Version** opens by default. Choose **Sculta Version** at the bottom right of the title screen to play the previous release. You can switch back in the same place. Changing editions reloads the game and starts a fresh run. The offline HTML includes both editions in one 38.5 MB file.
+The **Blender Version** opens by default. Choose **Sculta Version** at the bottom right of the title screen to play the original 0.2 release. You can switch back in the same place. Changing editions reloads the game and starts a fresh run. The offline HTML includes both editions in one 50.2 MB file.
 
-In 0.3, swing past rooftop observatories and trains into rain over the avenue. Watch for the different armor colors of the three mercenary squads. The new suit, mercenaries, pedestrians, vehicles and architectural pieces were built in Blender. The same Three.js models appear in the game and the showroom.
+## Explore New Meridian in 0.4
 
-![Street level in New Meridian](docs/street.png)
+Start beside the express lift on the upper promenade. Press **1**, **2** or **3** to change floors when the lift directory is visible. Walk past the storefronts, cross a footbridge, or swing to another block. To find the lift again, look for the light strips and numbered doors at one end of each shopping row.
+
+| Key | Floor | Along the promenade |
+| --- | --- | --- |
+| 1 | Lantern Row · street | Noodle stands, late-night markets, glowing paper lanterns |
+| 2 | Circuit Walk · 18 m | Arcade cabinets, drone labs, record shops, techwear |
+| 3 | Canopy Gardens · 38 m | Cherry trees, flower shops, bookshops and tea rooms |
+
+![The three shopping levels viewed from across the avenue](docs/tiers.png)
+
+There are 37 shopping blocks, 13 new pedestrian bridges and three vendor plazas. Shoppers pause at displays, walk together and cross between buildings. You can explore the outdoor markets and balconies. Store interiors are window displays, with no purchasing or indoor exploration.
+
+Look for the golden rings, violet spiral towers, sweeping fins and stepped spires as you travel. The open center of each gold ring is wide enough to fly through.
+
+[Lantern Row](docs/street.png) · [Canopy Gardens](docs/canopy.png)
+
+![Shoppers on Circuit Walk](docs/circuit.png)
+
+## Showroom
 
 Select **Showroom** to inspect the APEX R hypercar, NOVA GT tourer, Magna-Man, a mercenary and two civilians. Drag to turn and tilt the view, scroll to zoom and use the arrow keys to change models. Select a paint swatch to try a finish on either car. Press Escape to return.
 
@@ -22,7 +40,7 @@ Select **Showroom** to inspect the APEX R hypercar, NOVA GT tourer, Magna-Man, a
 
 ## Your first swing
 
-Start on the roof, look down the avenue, and hold **W** and **right mouse**. A cyan diamond or arrow indicates a reachable wall. Hold to chain swings between buildings or release just as you start rising. Press **Space** while attached for extra lift. To choose a specific facade, aim high at it. Above the skyline, dive until a wall comes back into reach.
+From your starting position, look down the avenue and hold **W** and **right mouse**. A cyan diamond or arrow indicates a reachable wall. Hold to chain swings between buildings or release just as you start rising. Press **Space** while attached for extra lift. To choose a specific facade, aim high at it. Above the skyline, dive until a wall comes back into reach.
 
 ![A swing down the central avenue](docs/swing.png)
 
@@ -35,6 +53,7 @@ Start on the roof, look down the avenue, and hold **W** and **right mouse**. A c
 | Shift | Dive in the air |
 | Left mouse, held | Fire iron dust |
 | E | Form the magnetic sword and slash |
+| 1 / 2 / 3 | Select a floor beside an express lift in the Blender Version |
 | Escape or P | Pause and view controls |
 
 The game uses a mouse, a keyboard, and WebGL 2. The camera captures the mouse during play. Red markers point to the remaining teams. Traffic, trains and civilians are ambient and vehicles cannot be driven. The playable district ends at the district edge indicator. The distant skyline is scenery.
@@ -58,6 +77,8 @@ The [Blender scripts](art/blender) export directly into [public/models](public/m
 blender -b --factory-startup --python-exit-code 1 -P art/blender/hero.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/fleet.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/meridian.py
+blender -b --factory-startup --python-exit-code 1 -P art/blender/landmarks.py
+blender -b --factory-startup --python-exit-code 1 -P art/blender/market.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/people.py -- /path/to/human_base_meshes_bundle.blend
 ```
 
@@ -68,12 +89,13 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 ## Rendering and simulation
 
 - [Actors](src/actors.js) poses the character rigs according to their motion. The hero follows the direction of travel while swinging, even when the camera turns or his free arm fires.
+- [Market layouts](src/levels.js) define the walkable decks, stalls, lift destinations and crossings. [Shoppers](src/shoppers.js) reuse 48 animated rigs for more than 1,100 simulated pedestrians. [Market glass](src/marketGlass.js) projects shop displays and their reflections onto the upper decks.
 - [District](src/district.js) batches repeated pieces of architecture. [Street](src/street.js) varies vehicle and pedestrian detail with distance. [Skyline](src/skyline.js) and [shops](src/shops.js) shade the windows and interiors. [Film](src/film.js) adds ambient occlusion, bloom and tone mapping. The renderer adjusts resolution during sustained slow frames.
 - [Motion](src/motion.js) runs a 120 Hz simulation with gravity, unilateral rope tension, steering, reeling, and surface checks. A blocked or out-of-range shot cannot create an aerial anchor.
 - [Combat](src/fight.js) handles enemies, line of sight, damage, knockback, and the encounter states.
 
 ## Check a change
 
-- `npm test` checks model integrity, rigs, skin weights, detail levels, swing heading, anchoring, release, chained swings, falls, combat and mission reset.
+- `npm test` checks the models, pedestrian routes, lift arrivals, bridge clearances, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat and mission reset.
 - `npm run test:browser` uses Playwright with Microsoft Edge by default. Set `BROWSER_CHANNEL` to another installed Chromium channel if needed. Build first to test both editions offline with networking disabled. Pass `npm run test:browser -- --live` to check the published site. Screenshots go to `test-output/`.
 - `npm run test:traversal` uses the production build. It measures frame intervals, minimum render width, top speed and tether state over a nine-second swing at 1920 × 1080. Run `npm run build` first.

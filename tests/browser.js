@@ -101,6 +101,38 @@ try {
   assert.equal(await page.textContent('#panelTitle'), 'Paused')
   await page.click('#title')
   assert(await page.isVisible('#start'))
+  async function visitMarkets(label) {
+    await page.click('#start')
+    const floor = page.locator('#lift .current')
+    await page.waitForSelector('#lift:visible')
+    assert.match(await floor.textContent(), /Canopy Gardens/)
+    for (const [key, name] of [
+      ['1', 'Lantern Row'],
+      ['2', 'Circuit Walk'],
+      ['3', 'Canopy Gardens'],
+    ]) {
+      await page.keyboard.press(key)
+      await page.waitForFunction(
+        (n) =>
+          document.querySelector('#lift .current')?.textContent.includes(n) &&
+          document.querySelector('#liftFade').hidden,
+        name,
+        { timeout: 6000 }
+      )
+      await frames(10)
+      await page.screenshot({ path: 'test-output/' + label + '-market-' + key + '.png' })
+    }
+    await page.keyboard.down('w')
+    await page.waitForSelector('#lift', { state: 'hidden', timeout: 4000 })
+    await page.keyboard.up('w')
+    await page.keyboard.press('1')
+    await frames(20)
+    assert.match(await page.textContent('.objective small'), /CANOPY GARDENS/)
+    await page.keyboard.press('p')
+    await page.click('#title')
+    console.log(label, 'three lift destinations and walking out of lift range passed')
+  }
+  await visitMarkets(live ? 'pages' : 'local')
   async function toggleVersions(label) {
     await page.click('#editions [href*="sculta"]')
     await page.waitForSelector('body.sculta #start:enabled')
@@ -130,6 +162,7 @@ try {
     await page.goto(pathToFileURL('dist/Magna-Man.html').href)
     await page.waitForSelector('#start:enabled', { timeout: 20000 })
     await toggleVersions('offline')
+    await visitMarkets('offline')
     await page.click('#start')
     await page.keyboard.down('d')
     await page.waitForFunction(() => Number(document.getElementById('hp').textContent) < 100, null, {

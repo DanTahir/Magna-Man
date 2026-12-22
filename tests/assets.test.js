@@ -93,3 +93,8 @@ test('New Meridian exports the district kit and moving transit', () => {
     size(key)
   }
 })
+
+test('the market kit contains whole storefronts, freestanding stalls and a flowering tree', () => {
+  const { size } = model('market')
+  for (const name of ['Shop0', 'Shop1', 'Shop2', 'Stand0', 'Stand1', 'Stand2', 'Sakura']) size(name)
+})

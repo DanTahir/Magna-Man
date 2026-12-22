@@ -104,19 +104,20 @@ export async function loadPeople() {
     for (const bone of mesh.skeleton.bones) bone.name = bone.name.replace(/_\d+$/, '')
     rigs[mesh.name] = { root, mesh }
   }
-  let serial = 0
+  function outfit(color, variant) {
+    const id = color * 6 + variant
+    if (!materials.has(id)) materials.set(id, wardrobe(color, variant))
+    return materials.get(id)
+  }
   return (name, color = 0xffffff) => {
     const merc = name === 'merc'
-    const variant = merc ? 0 : Math.floor(serial++ / 2) % 6
-    const id = color + ':' + variant
-    if (!materials.has(id)) materials.set(id, wardrobe(color, variant))
 
     // Both detail levels have identical joint order, rest poses and inverse bind
     // matrices. Sharing a single skeleton keeps the gait continuous at switches.
     const actor = clone(rigs[name].root)
     actor.updateMatrixWorld = updateVisibleRig
     const near = actor.children.find((o) => o.isSkinnedMesh)
-    near.material = materials.get(id)
+    near.material = outfit(color, 0)
     const far = new T.SkinnedMesh(rigs[name + 'Far'].mesh.geometry, near.material)
     far.bind(near.skeleton, near.bindMatrix)
     far.boundingSphere = near.boundingSphere
@@ -131,6 +132,9 @@ export async function loadPeople() {
       j.aim.add(j.muzzle)
     }
     actor.userData.walk = (time, pace) => gait(j, merc, time, pace)
+    actor.userData.outfit = (coat, variant) => {
+      near.material = far.material = outfit(coat, variant)
+    }
     return actor
   }
 }

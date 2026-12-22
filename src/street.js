@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { rng } from './city.js'
-import { walk } from './actors.js'
+import { maxWalkers, shoppers } from './shoppers.js'
 import { hubs, hubTransform } from './fleet.js'
 
 export function displayCar(models, gt, color) {
@@ -15,9 +15,9 @@ function pool(scene, geometry, material, count) {
   return mesh
 }
 
-export function streets(scene, models) {
-  const rnd = rng(535),
-    pop = []
+export function streets(scene, models, city) {
+  const rnd = rng(535)
+  const crowd = shoppers(scene, models, city)
   const colors = [0x2a3442, 0xff6605, 0x741233, 0x087f98, 0x1744b4, 0xc40119, 0xd8dadd, 0x908069]
   const { geometry, metal } = models.fleet
   const fleet = (name) => pool(scene, geometry[name], metal, 128)
@@ -66,7 +66,7 @@ export function streets(scene, models) {
       fragmentShader:
         'varying vec2 p;void main(){gl_FragColor=vec4(.001,.003,.007,(1.-smoothstep(.07,1.,length(p)))*.9);}',
     }),
-    410
+    maxWalkers
   )
   const lights = pool(
     scene,
@@ -117,19 +117,6 @@ export function streets(scene, models) {
           })
         }
     }
-  for (let i = 0; i < 410; i++) {
-    const obj = models.actor(i % 2 ? 'local' : 'courier', colors[(i + Math.floor(i / 7)) % 8])
-    obj.scale.setScalar((i % 2 ? 0.982 : 0.919) + rnd() * 0.06)
-    const s = rnd() < 0.5 ? -1 : 1,
-      across = i % 2 === 0
-    const way = (Math.floor(rnd() * 11) - 5) * 52
-    const lane = (7.18 + rnd() * 1.08) * (rnd() < 0.5 ? 1 : -1)
-    const speed = (1.1 + rnd() * 0.75) * s
-    const offset = rnd() * 640
-    obj.rotation.y = (across ? -Math.PI / 2 : 0) + (s < 0 ? Math.PI : 0)
-    pop.push({ obj, speed, way: way + lane, across, offset })
-    scene.add(obj)
-  }
   const frustum = new T.Frustum(),
     vp = new T.Matrix4(),
     sphere = new T.Sphere(center, 3.5)
@@ -169,23 +156,6 @@ export function streets(scene, models) {
       mesh.instanceMatrix.needsUpdate = true
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
-    steps.count = 0
-    for (const { obj, speed, way, across, offset } of pop) {
-      const u = ((((t * speed + offset) % 640) + 640) % 640) - 320
-      obj.position.set(across ? u : way, 0, across ? way : -u)
-      const d = obj.position.distanceToSquared(camera.position)
-      center.copy(obj.position)
-      center.y = 1
-      obj.visible = d < 58 ** 2 && frustum.intersectsSphere(sphere)
-      if (obj.visible) {
-        steps.setMatrixAt(
-          steps.count++,
-          matrix.makeRotationY(obj.rotation.y).setPosition(center.x, 0.017, center.z)
-        )
-        obj.position.y = 0.021 * Math.cos(t * speed * 8 + offset * 2)
-      }
-      if (obj.visible) walk(obj, t * Math.abs(speed) * 4 + offset, 0.47)
-    }
-    steps.instanceMatrix.needsUpdate = true
+    crowd(camera, t, frustum, steps)
   }
 }

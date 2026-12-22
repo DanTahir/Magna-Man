@@ -58,6 +58,7 @@ export function shops(scene, towers) {
   for (const b of towers) {
     if (b.lo[1] > 0.1) continue
     for (let side = 0; side < 4; side++) {
+      if (b.marketSide === side) continue
       const angle = (side * Math.PI) / 2,
         s = Math.sin(angle),
         c = Math.cos(angle)

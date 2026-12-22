@@ -37,7 +37,7 @@ function signs(scene, towers, random) {
   tex.colorSpace = T.SRGBColorSpace
   const geos = []
   for (const b of towers) {
-    if (random() > 0.34 || b.h < 25) continue
+    if (b.marketSide !== undefined || random() > 0.34 || b.h < 25) continue
     const idx = Math.floor(random() * 8)
     const h = Math.min(26, b.h * 0.74),
       w = h / 5.6
@@ -68,6 +68,11 @@ export function environment(scene, city, assets) {
   const rim = new T.DirectionalLight(0x71ccff, 2.6)
   rim.position.set(-4, 2, -4)
   scene.add(rim)
+  // One localized bounce light follows the nearest display. Its intensity
+  // falls to zero between levels, keeping the light count constant in flight.
+  const spill = new T.PointLight(0xff8341, 0, 10)
+  scene.add(spill)
+  const spillColor = [0xff6833, 0x41bfff, 0xffc78b]
   const uniforms = { time: { value: 0 } }
   for (const key of ['panorama', 'stores', 'concrete', 'concreteNormal', 'asphalt', 'asphaltNormal'])
     uniforms[key] = { value: assets[key] }
@@ -157,6 +162,23 @@ export function environment(scene, city, assets) {
     sun.intensity = 0.76 + 1.62 * height
     rim.intensity = 1.82 + 0.63 * height
     scene.environmentIntensity = 0.47 + 0.24 * height
+    let closest = 108
+    for (const m of city.markets) {
+      const dy = camera.position.y - m.y - 2.3
+      if (Math.abs(dy) > 10) continue
+      const dx = camera.position.x - m.x,
+        dz = camera.position.z - m.z
+      const u = T.MathUtils.clamp(dx * m.c - dz * m.s, -m.width * 0.5 + 1, m.width * 0.5 - 4)
+      const x = m.x + m.c * u + 1.46 * m.s,
+        z = m.z - m.s * u + 1.46 * m.c
+      const d = (x - camera.position.x) ** 2 + (z - camera.position.z) ** 2 + dy * dy
+      if (d < closest) {
+        closest = d
+        spill.position.set(x, m.y + 2.67, z)
+        spill.color.setHex(spillColor[m.tier])
+      }
+    }
+    spill.intensity = menu ? 0 : 8.3 * (1 - T.MathUtils.smoothstep(closest, 11, 107))
     uniforms.time.value = t
     draw(camera, t)
     wet.reflected.value = menu ? 0 : 1 - T.MathUtils.smoothstep(camera.position.y, 12, 42)

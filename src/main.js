@@ -45,7 +45,7 @@ async function boot() {
   const post = film(renderer),
     exhibit = gallery(models, world.environment, menuScreen, renderer, assets)
   const sky = environment(world, city, assets)
-  const traffic = streets(world, models)
+  const traffic = streets(world, models, city)
   const audio = audioSystem()
   const play = game(world, camera, city, models, audio, panel)
   const k = play.keys,
@@ -211,6 +211,7 @@ async function boot() {
       return
     }
     if (state !== 'play') return
+    if (/^(Digit|Numpad)[123]$/.test(e.code)) play.selectFloor(Number(e.code.at(-1)) - 1)
     pressed.add(e.code)
     movement()
     if (e.code === 'Space') {

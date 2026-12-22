@@ -44,6 +44,8 @@ export function atmosphere(world, city) {
   const streams = []
   for (const b of city.towers) {
     if (
+      b.hi[1] >= 60 ||
+      (b.x === -26 && b.z === -26) ||
       (b.x === 130 && b.z === -78) ||
       random() < 0.37 ||
       city.towers.some((o) => o.x === b.x && o.z === b.z && o.y > b.y)

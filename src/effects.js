@@ -235,6 +235,7 @@ export function audioSystem() {
       blade: [1330, 82, 0.27, 'triangle', 0.48],
       hurt: [110, 29, 0.21, 'sawtooth', 0.32],
       down: [232, 931, 0.23, 'sine', 0.33],
+      arrival: [994, 994, 0.51, 'sine', 0.23],
       click: [466, 699, 0.13, 'sine', 0.3],
       land: [105, 25, 0.17, 'triangle', 0.48],
     }[key]

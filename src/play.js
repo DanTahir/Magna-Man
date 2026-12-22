@@ -1,3 +1,4 @@
+import { lifts } from './lift.js'
 import * as T from 'three'
 import { STEP, newPlayer, clamp, advance, ray, forward, right, anchor } from './motion.js'
 import { poseHero, wrist } from './actors.js'
@@ -117,6 +118,7 @@ export function game(world, camera, city, models, audio, end) {
   const fight = combat(scene, models, city.boxes, fx, audio.sound, notify)
   let a, elapsed, acc, notice, done, zoom, bank
   const keys = {}
+  const lift = lifts(city.markets, audio)
   function notify(text) {
     $('notice').textContent = text
     notice = 2.2
@@ -143,6 +145,7 @@ export function game(world, camera, city, models, audio, end) {
     hero.rotation.set(0, 0, 0)
     hero.userData.heading = hero.userData.bank = 0
     fight.reset()
+    lift.reset()
   }
   function chase(dt) {
     const { yaw, pitch } = keys
@@ -169,12 +172,19 @@ export function game(world, camera, city, models, audio, end) {
   }
   function tick(dt) {
     elapsed += dt
+    const riding = lift.travel(a, keys, hero, dt)
+    if (riding) {
+      acc = bank = 0
+      zoom = 60
+      dt = 0
+    }
     acc += dt
     const before = a.land
     while (acc >= STEP) {
       advance(a, keys, city.boxes, STEP, audio.sound)
       acc -= STEP
     }
+    lift.update(a)
     if (a.land > before + 0.1) {
       audio.sound('land')
       fx.burst(a.p.clone().add(new V(0, -0.91, 0)), 0xd6c0ba, 46, 5, 0.41)
@@ -185,7 +195,7 @@ export function game(world, camera, city, models, audio, end) {
     cord(from, a.rope, elapsed)
     if (a.rope) fx.burst(from, 0xff2346, 3, 1.8, 0.24)
     if (!a.ground && a.v.length() > 23) fx.burst(a.p, 0xf32645, 3, 1, 0.25)
-    const result = fight.update(a, keys, hero, camera, dt, elapsed)
+    const result = fight.update(a, riding ? {} : keys, hero, camera, dt, elapsed)
     slash(hero.j.sword, elapsed)
     fx.tick(dt)
     const below = ray(city.boxes, a.p, new V(0, -1, 0), 16)
@@ -247,6 +257,9 @@ export function game(world, camera, city, models, audio, end) {
   }
   return {
     keys,
+    selectFloor(tier) {
+      lift.request(a, tier)
+    },
     tick,
     reset,
     get speed() {
