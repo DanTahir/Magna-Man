@@ -1,5 +1,7 @@
-// All world materials produce linear light. film.js handles display conversion.
-const noise = `
+// HDR colour throughout. District coordinates are in metres.
+const common = `
+uniform sampler2D panorama;
+uniform float time;
 float hash(vec2 p){
   vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
   q+=dot(q,q.yzx+33.33);
@@ -11,60 +13,44 @@ float noise(vec2 p){
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
 float grid(float t,float width){
-  float aa=clamp(fwidth(t)*.55,.00001,.2);
-  return 1.-smoothstep(width-aa,width+aa,abs(fract(t+.5)-.5));
+  float aa=clamp(fwidth(t)*.6,.00001,.38);
+  return (1.-smoothstep(width-aa,width+aa,abs(fract(t+.5)-.5)))*min(1.,width*2./aa);
 }
-vec3 fogLight(vec3 dir,float y){
-  float key=pow(max(0.,dot(dir,normalize(vec3(.18,.19,-1.)))),7.);
-  float loft=smoothstep(8.,145.,y);
-  vec3 c=mix(vec3(.048,.125,.225),vec3(.105,.157,.265),loft);
-  c+=vec3(.66,.206,.109)*key*loft;
+vec3 haze(vec3 dir,float y){
+  float key=pow(max(0.,dot(dir,normalize(vec3(.15,.17,-1.)))),8.);
+  float loft=smoothstep(0.,126.,y);
+  vec3 c=mix(vec3(.026,.084,.147),vec3(.10,.155,.265),loft);
+  c+=vec3(.62,.15,.072)*key*(.2+.8*loft);
   return c;
-}`
+}
+vec3 clouds(vec3 d){
+  vec2 uv=vec2(atan(d.x,-d.z)*.159155+.577+sin(time*.012)*.001,.5+asin(clamp(d.y,-1.,1.))*.31831-.045);
+  vec3 hdr=texture2D(panorama,uv).rgb;
+  vec3 sky=min(hdr,vec3(6.,4.9,3.4))*vec3(.164,.183,.24)*mix(1.,.35,smoothstep(.04,.77,d.y));
+  float t=pow(max(0.,dot(d,normalize(vec3(.143,.185,-1.)))),16.);
+  sky+=t*vec3(.42,.036,.018);
+  return sky;
+}
+`
 export const skyFrag = `
 varying vec3 vD;
-uniform float time;
-uniform float sunX;
-${noise}
-float clouds(vec2 p){
-  mat2 m=mat2(1.66,-1.09,1.09,1.66);
-  float f=0.,a=.61;
-  for(int i=0;i<6;i++){
-    f+=a*noise(p);
-    p=m*p+vec2(3.6,7.1);a*=.51;
-  }
-  return f;
-}
+${common}
 void main(){
   vec3 d=normalize(vD);
-  vec3 sun=normalize(vec3(sunX,.237,-1.));
-  float r=length(d-sun), y=max(0.,d.y);
-  float glow=exp(-r*2.7);
-  vec3 warm=vec3(1.25,.42,.169);
-  vec3 sky=mix(vec3(.275,.341,.46),vec3(.012,.047,.123),smoothstep(.04,.46,y));
-  sky=mix(sky,vec3(.002,.006,.021),smoothstep(.39,.93,y));
-  sky+=warm*glow*1.13;
-  vec2 plane=d.xz/max(.09,y+.08);
-  vec2 p=plane*vec2(2.03,2.6)+vec2(time*.006,0.);
-  float vapor=clouds(p);
-  float mask=smoothstep(.41,.815,vapor)*smoothstep(.015,.18,y);
-  vec3 shade=mix(vec3(.046,.074,.131),vec3(.13,.095,.163),glow);
-  shade+=warm*pow(glow,1.5)*max(.0,1.14-vapor);
-  shade+=vec3(.13,.146,.196)*(1.-smoothstep(.21,.48,y));
-  sky=mix(sky,shade,mask*.95);
-  sky+=vec3(.93,.47,.32)*glow*mask*(1.-mask)*1.95;
-  float cover=1.-smoothstep(.68,.88,vapor);
-  sky+=vec3(1.,.617,.357)*cover*(4.9*(1.-smoothstep(.066,.068,r))+1.8*exp(-r*15.));
-  sky+=vec3(.94,.66,.46)*exp(-abs(d.y-.21)*26.)*glow*.16;
-  vec2 stars=vec2(atan(d.z,d.x),asin(d.y))*360.;
-  sky+=step(.998,hash(floor(stars)))*max(0.,1.-length(fract(stars)-.5)*2.)*smoothstep(.22,.65,y)*.75;
-  gl_FragColor=vec4(mix(fogLight(d,0.),sky,smoothstep(-.24,.14,d.y)),1.);
+  float glow=length(d-normalize(vec3(.143,.185,-1.)));
+  vec3 sky=clouds(d);
+  sky+=vec3(1.,.47,.18)*(7.*(1.-smoothstep(.028,.03,glow))+2.6*exp(-glow*20.));
+  sky+=vec3(.76,.19,.075)*exp(-abs(d.y-.183)*58.-glow*3.3);
+  vec2 stars=vec2(atan(d.z,d.x),asin(d.y))*530.;
+  sky+=step(.9987,hash(floor(stars)))*max(0.,1.-length(fract(stars)-.5)*2.)*smoothstep(.28,.63,d.y)*.39;
+  gl_FragColor=vec4(mix(haze(d,100.),sky,smoothstep(-.1,.15,d.y)),1.);
 }`
 export const vWorld = `
 varying vec3 vP;
-flat varying vec3 vN,vData;
+flat varying vec3 vN;
+flat varying vec4 vData;
 varying vec4 vClip;
-attribute vec3 data;
+attribute vec4 data;
 void main(){
  vP=position;vN=normal;vData=data;
  gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
@@ -72,143 +58,177 @@ void main(){
 }`
 export const facade = `
 varying vec3 vP;
-flat varying vec3 vN,vData;
-${noise}
-// Window recesses project onto the back wall, ceiling, or side of a virtual room.
-vec3 interior(vec2 f,vec3 ray,vec2 tile,vec3 lamp,float seed){
-  vec2 move=ray.xy/max(.08,ray.z)*vec2(1.27,.75);
-  vec2 cover=mix(f,1.-f,step(vec2(0),move))/max(abs(move),vec2(.0001));
+flat varying vec3 vN;
+flat varying vec4 vData;
+uniform sampler2D concrete,concreteNormal,stores;
+${common}
+// Trace a recessed room behind each window. Horizontal rays share the same
+// furniture layout across a suite while the ceiling lights have their own depth.
+vec3 interior(vec2 f,vec3 ray,vec2 tile,vec3 lamp){
+  vec2 move=ray.xy/max(.035,ray.z)*vec2(1.35,.94);
+  vec2 cover=mix(f,1.-f,step(vec2(0.),move))/max(abs(move),vec2(.0001));
   float stop=min(1.,min(cover.x,cover.y));
-  vec2 hit=f+move*stop;
-  float ceiling=step(.998,hit.y);
+  vec2 hit=clamp(f+move*stop,0.,1.);
+  float ceiling=step(.999,hit.y);
   float back=step(.999,stop);
-  vec3 walls=mix(vec3(.032,.045,.057),lamp*.43,back);
-  float shelf=step(.63,hash(floor(hit*vec2(7.,1.))+tile));
-  float rooms=step(.19,hit.y)*step(hit.y,.63)*back;
-  walls*=1.-rooms*shelf*.65;
-  walls+=lamp*ceiling*(.15+1.81*step(.82,fract(stop*2.8)));
-  walls+=lamp*step(stop,.03)*.047;
-  walls+=lamp*.68*step(.812,hit.y)*back;
-  walls*=.47+.53*smoothstep(.05,.45,hit.y);
-  return walls;
+  float horizontal=mix(stop,hit.x,back);
+  float blind=hash(tile+17.);
+  float cabinet=step(.52,hash(floor(vec2(horizontal*6.,0.))+tile))*step(hit.y,.58);
+  float light=step(.81,fract(stop*2.1+.3))*step(.08,hit.x)*step(hit.x,.92);
+  vec3 wall=lamp*(.18+.19*back)*(.21+hit.y)*(.75+.32*blind);
+  wall*=1.-.66*cabinet;
+  wall+=lamp*.41*step(.91,hit.y);
+  wall=mix(wall,lamp*(.056+light*1.69),ceiling);
+  wall*=smoothstep(.0,.33,hit.y);
+  float drape=step(.82,blind)*smoothstep(.51,.54,hit.x);
+  wall=mix(wall,lamp*(.14+.11*sin(hit.x*65.)),drape);
+  return wall;
+}
+// Parallax reflections on curtain wall glass. Dome above the silhouette,
+// other apartment facades below the horizon break.
+vec3 skyline(vec3 p,vec3 r,vec3 tangent,float seed) {
+  float nearDist=21./max(abs(dot(r,vN)),.19);
+  float u=dot(p+r*nearDist,tangent);
+  float y=p.y+r.y*nearDist;
+  float lot=hash(vec2(floor(u/34.),floor(seed*63.)));
+  float top=30.+lot*92.;
+  float coverage=smoothstep(top-1.4,top+1.4,y);
+  vec2 g=vec2(u/2.32,y/3.6);
+  vec3 city=vec3(.021,.047,.082)*(.42+.69*lot);
+  city+=vec3(.24,.152,.09)*step(.72,hash(floor(g)+seed))*(1.-grid(g.x,.09))*(1.-grid(g.y,.165));
+  city+=vec3(.015,.17,.28)*grid(u/26.,.008);
+  city+=vec3(.17,.007,.026)*grid(y/13.,.014);
+  return mix(city,clouds(r),coverage);
 }
 void main(){
   float dist=length(cameraPosition-vP);
   vec3 dir=normalize(vP-cameraPosition);
-  float seed=vData.x, top=vData.y, kind=vData.z, y=vP.y;
+  float seed=vData.x,top=vData.y,kind=vData.z,style=vData.w,y=vP.y;
   vec3 c;
-  vec3 accent=seed<.44?vec3(.026,1.19,2.19):seed<.74?vec3(2.35,.037,.178):
-    seed<.88?vec3(.64,.16,2.35):vec3(1.84,.391,.057);
+  vec3 accent=style<.5?vec3(2.95,.023,.092):style<1.5?vec3(2.,.56,.093):style<2.5?vec3(.04,1.07,1.95):style<3.5?vec3(1.6,1.48,1.):vec3(.09,.71,1.72);
+  float loft=smoothstep(0.,84.,y);
   if(abs(vN.y)>.8){
     vec2 p=vP.xz;
-    float grit=hash(floor(p*107.));
-    float rain=noise(p*.64)*.66+noise(p*3.68)*.29+grit*.05;
-    float seam=clamp(grid(p.x/3.,.0046)+grid(p.y/6.,.0025),0.,1.);
-    vec3 deck=vec3(.031,.045,.063)*(1.-.64*seam)*(.78+.43*grit);
-    c=deck+vec3(.052,.071,.112)*smoothstep(.41,.59,rain)*pow(1.-abs(dir.y),2.);
-    c+=vec3(.072,.15,.28)*grid(p.x/13.,.004)*grid(p.y/6.,.36);
-    c+=vec3(.18,.117,.027)*grid((p.x+p.y)*.76,.16)*grid(p.y/26.,.0053);
-    if(kind==1.)c*=.58+.31*grid(p.y*4.,.24);
-    if(kind>1.)c+=accent*.027;
-    if(vN.y<0.)c*=.15;
+    vec3 albedo=texture2D(concrete,p/6.).rgb;
+    vec2 normal=texture2D(concreteNormal,p/6.).rg-.5;
+    float rain=noise(p*.63)*.69+noise(p*2.)*.31+normal.x*.5;
+    float seam=max(grid(p.x/3.,.0046),grid(p.y/6.,.0025));
+    vec3 deck=vec3(.056,.083,.122)*(.18+albedo*1.34)*(1.-.81*seam);
+    c=deck+clouds(reflect(dir,normalize(vN+vec3(normal.x,0.,normal.y)*.49)))*(.055+.36*smoothstep(.48,.68,rain))*pow(1.-abs(dir.y),1.5);
+    vec2 lot=abs(mod(p,52.)-26.);
+    float edge=max(lot.x,lot.y);
+    float rim=grid((edge-13.)/34.,.005);
+    float hazard=grid((p.x+p.y)*.9,.19)*grid((edge-12.67)/33.,.006);
+    c+=vec3(.36,.23,.061)*(rim+hazard);
+    c+=vec3(.07,.097,.133)*grid(p.x/3.-.01,.0019);
+    if(kind>1.) c=deck+vec3(.22,.25,.26)*(grid(p.x/6.35,.005)+grid(p.y/6.35,.005));
+    if(vN.y<0.)c*=.092;
   }else{
     vec3 tangent=vec3(vN.z,0.,-vN.x);
     float u=dot(tangent,vP);
-    float h=3.16+.84*fract(seed*7.);
-    float w=1.29+1.33*fract(seed*31.);
+    float h=style==0.?3.8:style==1.?3.42:style==2.?3.6:style==3.?3.15:4.;
+    float w=style==1.?1.62:style==3.?2.8:2.21;
     vec2 uv=vec2(u/w,(y-top)/h);
     vec2 f=fract(uv),tile=floor(uv);
     float bay=hash(tile+seed*62.);
     float floorLit=hash(vec2(tile.y,seed*153.));
     float suite=hash(vec2(floor(uv.x/3.),tile.y)+seed*11.);
-    float transom=seed<.26?.12:seed<.72?.27:.087;
-    float glass=(1.-grid(uv.x,.017))*smoothstep(transom-.015,transom+.015,f.y)*(1.-grid(uv.y,.018));
-    vec3 mirror=reflect(dir,vN);
-    float sunset=pow(max(0.,dot(mirror,normalize(vec3(.21,.22,-1.)))),12.);
-    float reflected=hash(vec2(floor((mirror.x+mirror.z)*39.),seed));
-    float high=smoothstep(.012,.48,mirror.y+(.05-reflected*.41));
-    float streak=noise(vec2(u*.345,y*.042));
-    vec3 metal=mix(vec3(.006,.01,.019),vec3(.053,.064,.097),seed)*(.62+streak*.48);
-    vec3 sky=mix(vec3(.013,.055,.137),vec3(.62,.264,.164),sunset);
-    vec3 base=metal*.46+sky*(.08+high*.82)*(.64+streak*.3);
-    base+=vec3(.009,.013,.022)*bay;
-    c=mix(metal*.72,base,glass);
-    float lit=smoothstep(.46,.72,suite*.38+bay*.18+floorLit*.44);
-    vec3 lamp=bay>.55?vec3(1.,.583,.244):vec3(.295,.704,.99);
-    if(suite<.53)lamp=mix(lamp,vec3(.95,.799,.65),.53);
-    if(seed>.74)lamp=mix(lamp,vec3(.97,.328,.211),.4);
-    vec3 room=lamp*(.26+.49*bay);
-    if(kind>=0.&&dist<126.){
-      room=interior(f,vec3(dot(dir,tangent),dir.y,abs(dot(dir,vN))),tile,lamp,seed);
-      room*=.5+.64*bay;
+    float transom=style==0.?.31:style==3.?.36:.161;
+    float frame=max(grid(uv.x,.017),grid(uv.y,.015));
+    float glass=(1.-frame)*smoothstep(transom,transom+.018,f.y);
+    float lit=smoothstep(.52,.73,suite*.49+bay*.18+floorLit*.33);
+    vec3 lamp=mix(vec3(1.,.51,.25),vec3(.34,.78,1.),step(.49,suite));
+    lamp=mix(lamp,vec3(1.,.797,.605),.39*floorLit);
+    if(suite>.91)lamp=vec3(.94,.243,.12);
+    vec3 room=lamp*(.17+.38*bay);
+    float streak=noise(vec2(u*.514,y*.085));
+    vec3 metal=mix(vec3(.005,.009,.017),vec3(.049,.06,.08),seed)*(.45+streak*.75);
+    vec3 mirrored=vec3(.027,.059,.11)*(.33+loft);
+    if(kind>=0. && dist<170.){
+      vec3 r=reflect(dir,normalize(vN+tangent*(.017*bay-.008)));
+      mirrored=skyline(vP,r,tangent,seed);
+      room=interior(f,vec3(dot(dir,tangent),dir.y,abs(dot(dir,vN))),tile,lamp)*(.54+.78*bay);
     }
-    float blinds=mix(1.,.43,grid(f.y*16.,.25)*step(.74,bay)*step(.48,f.y));
+    float fresnel=pow(1.-abs(dot(vN,dir)),3.);
+    vec3 base=vec3(.005,.014,.024)+mirrored*(.28+.44*fresnel)*(.39+loft*.63)*(.86+streak*.23);
+    c=mix(metal,base,glass);
+    float blinds=mix(1.,.32,grid(uv.y*19.,.22)*step(.69,bay)*step(.48,f.y));
     c+=room*lit*glass*blinds;
-    c+=lamp*.026*lit;
-    c+=vec3(.052,.076,.112)*grid(uv.x-.023,.004)*(.36+high);
-    c*=1.-.58*grid(uv.y-.04,.044);
-    c+=vec3(.065,.087,.117)*grid(uv.y-.055,.0076);
-    if(seed<.32)c=mix(c,metal*.42,grid(uv.x/6.,.055));
-    if(seed>.62) c+=accent*grid((u+seed*72.)/17.,.005)*.64;
-    if(seed>.29&&seed<.54)c+=accent*grid(uv.y/8.,.003)*.7;
-    if(y<5.84){
-      vec2 shopUV=vec2(u/3.36,y/4.82);
-      vec2 pf=fract(shopUV);
-      vec3 sub=interior(pf,vec3(dot(dir,tangent),dir.y,abs(dot(dir,vN))),floor(shopUV),accent,seed);
-      c=(sub+accent*.058+sky*.17)*smoothstep(.1,.9,y);
-      c+=accent*.27*step(.63,hash(floor(vec2(u*4.,y*2.))))*step(y,2.6);
-      c*=1.-.93*grid(shopUV.x,.02);
-      c+=accent*grid(shopUV.y,.009);
-      if(y>4.91)c=metal*.3;
+    c+=lamp*.023*lit;
+    c*=1.-frame*.76;
+    c+=vec3(.079,.13,.17)*grid(uv.x-.022,.005)*(.21+loft);
+    c+=vec3(.075,.101,.138)*grid(uv.y-.041,.01);
+    if(style==3. || style==0.){
+      float concreteStrip=grid(uv.x/4.,.052);
+      vec3 stone=texture2D(concrete,vec2(u,y)*.162).rgb;
+      c=mix(c,stone*vec3(.092,.124,.167)*(.32+loft),concreteStrip);
+    }
+    if(style==4.) c+=accent*grid((u+seed*72.)/17.,.005)*.64;
+    if(style==1.||style==3.)c+=accent*grid(uv.y/8.,.003)*.65;
+    if(y<5.84 && kind==0.){
+      // Store displays are recessed behind the moving glass highlights and mullions.
+      float shop=floor(fract(seed*14.+dot(vN.xz,vec2(.37,.61)))*4.);
+      vec2 slope=vec2(dot(dir,tangent),dir.y)/max(.15,-dot(dir,vN));
+      vec2 roomUv=vec2(u/15.5,y/4.72)+clamp(slope,-2.,2.)*vec2(.062,.135);
+      roomUv=vec2(1.-abs(mod(roomUv.x,2.)-1.),clamp(roomUv.y,.03,.96));
+      vec3 inside=texture2D(stores,vec2(roomUv.x,(3.-shop+roomUv.y)*.25)).rgb;
+      float topShade=1.-.67*smoothstep(3.85,4.8,y);
+      c=inside*topShade*(1.3-fresnel*.82)+accent*.007+mirrored*(.26+fresnel*.74);
+      c+=vec3(.006,.012,.021);
+      c*=1.-.88*max(grid(u/2.25,.021),grid((y-.21)/3.77,.018));
+      c+=vec3(.042,.069,.107)*grid((u-.06)/2.25,.006);
+      if(y>4.72||y<.16)c=metal*.3;
     }
     if(kind>1.)c=metal*(.5+grid(u*.33,.02))+.8*accent*(1.-smoothstep(.046,.115,abs(top-y-.46)));
-    if(kind==1.)c=vec3(.038,.051,.074)*(.21+.78*grid(y*6.,.21));
-    if(kind<0.)c=(base+lamp*glass*lit*.36)*.7;
-    if(kind==0.)c+=accent*(1.-smoothstep(.048,.148,abs(top-y-.6)))*.92;
+    if(kind<0.)c=metal*.25+lamp*glass*lit*.39+accent*grid(uv.y/10.,.0023)*.49;
     c*=.79+.17*vN.z+.076*vN.x;
-    c+=vec3(.015,.058,.163)*exp(-y/16.);
+    c+=vec3(.001,.027,.057)*exp(-y/12.);
   }
-  float haze=1.-exp(-dist*(kind<0.?.0043:.0039));
-  gl_FragColor=vec4(mix(c,fogLight(dir,y),haze*haze*.94),1.);
+  float fog=1.-exp(-pow(dist*(kind<0.?.0059:.0051),1.61));
+  gl_FragColor=vec4(mix(c,haze(dir,y),fog),1.);
 }`
 export const road = `
 varying vec3 vP;
 varying vec4 vClip;
-uniform sampler2D puddle;
+uniform sampler2D puddle,asphalt,asphaltNormal,concrete,concreteNormal;
 uniform float reflected;
-${noise}
+${common}
 void main(){
   vec2 p=vP.xz;
   vec2 uv=abs(mod(p+26.,52.)-26.);
   float side=min(uv.x,uv.y),other=max(uv.x,uv.y);
   float along=uv.x<uv.y?p.y:p.x;
-  float fine=hash(floor(116.*p));
-  float grit=noise(p*19.)*.48+fine*.52;
-  float wet=noise(p*.43)*.67+noise(p*2.33)*.25+grit*.08;
-  float broken=smoothstep(.25,.63,wet);
-  float arrow=grid(along/5.,.26)*grid((side-3.4)/13.,.0036);
-  vec3 c=vec3(.015,.024,.04)*(.48+grit);
+  vec3 aggregate=texture2D(asphalt,p/5.).rgb;
+  vec2 bump=texture2D(asphaltNormal,p/5.).rg-.5;
+  float grit=aggregate.g;
+  float wet=noise(p*.45)*.54+noise(p*2.3)*.12+grit*.3;
+  float pool=smoothstep(.34,.563,wet);
+  float arrow=grid(along/5.,.236)*grid((side-3.4)/13.,.0048);
+  vec3 c=vec3(.066,.086,.126)*aggregate;
   c*=1.-.42*smoothstep(.64,.98,cos(side*3.52));
-  if(other>7.7){
-    c+=vec3(.41,.234,.048)*grid((side-.145)/8.,.005);
-    c+=vec3(.31,.34,.37)*(arrow+grid((side-6.59)/11.,.007));
+  float paint=.51+grit*.69;
+  if(other>8.4){
+    c+=vec3(.41,.234,.048)*grid((side-.145)/8.,.006)*paint;
+    c+=vec3(.235,.274,.28)*(arrow+grid((side-6.59)/11.,.007))*paint;
   }
-  if(other>5.65&&other<7.47&&side<6.45)c+=vec3(.342,.37,.416)*grid(side*1.4,.235);
+  if(other>5.65&&other<7.47&&side<6.45)c+=vec3(.292,.326,.369)*grid(side*1.4,.225)*paint;
   if(side>6.9){
     float crack=max(grid(side/1.3,.005),grid(along/2.,.004));
-    c=vec3(.045,.051,.069)*(1.-crack*.88)*(.57+grit);
-    if(side<7.09)c=vec3(.19,.21,.23);
+    c=texture2D(concrete,p/3.).rgb*vec3(.068,.086,.117)*(1.-crack*.88);
+    bump=texture2D(concreteNormal,p/3.).rg-.5;
+    if(side<7.09)c=vec3(.165,.19,.21)*paint;
     c+=vec3(.29,.104,.032)*grid((side-7.48)*.14,.01)*grid(along*4.,.35);
+    pool*=.69;
   }
   vec2 screen=vClip.xy/vClip.w*.5+.5;
-  vec2 smear=(vec2(grit,noise(p*4.))-.5)*(.074-.069*broken);
+  vec2 smear=bump*(.103-.091*pool)+.008*(noise(p*6.)-.5);
   vec2 at=vec2(screen.x,1.-screen.y)+smear;
-  vec3 mirror=texture2D(puddle,at).rgb;
+  vec3 mirror=texture2D(puddle,clamp(at,.005,.995)).rgb;
   vec3 dir=normalize(vP-cameraPosition);
   float fresnel=pow(1.-abs(dir.y),3.);
-  c+=mirror*(.11+.65*fresnel)*(.21+.75*broken)*reflected;
-  c+=vec3(.013,.071,.176)*exp(-abs(side-7.)*.58)*wet;
-  c+=vec3(.151,.011,.052)*exp(-abs(side-7.)*.76)*noise(p*.23);
-  c+=vec3(.092,.118,.14)*pow(max(0.,cos(along*.24166)),8.)*exp(-abs(side-5.)*.39);
-  gl_FragColor=vec4(mix(c,fogLight(dir,0.),1.-exp(-.0045*length(cameraPosition-vP))),1.);
+  c+=mirror*(.12+.72*fresnel)*(.21+.75*pool)*reflected;
+  c+=vec3(.011,.092,.213)*exp(-abs(side-7.)*.61)*wet;
+  c+=vec3(.194,.007,.033)*exp(-abs(side-7.)*.83)*noise(p*.23);
+  c+=vec3(.072,.118,.14)*pow(max(0.,cos(along*.24166)),8.)*exp(-abs(side-5.)*.39);
+  gl_FragColor=vec4(mix(c,haze(dir,0.),1.-exp(-.0039*length(cameraPosition-vP))),1.);
 }`

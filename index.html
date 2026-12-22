@@ -7,11 +7,13 @@
   <title>Magna-Man</title>
   <link rel="icon" href="./mark.svg">
   <link rel="stylesheet" href="./src/style.css">
+  <link rel="stylesheet" href="./src/edition.css">
 </head>
 <body>
   <canvas id="world" aria-label="New Meridian, a three-dimensional city"></canvas>
   <div id="menu">
     <div class="shade"></div>
+    <nav id="editions" aria-label="Game version"><a href="?version=blender">Blender Version</a><a href="?version=sculta">Sculta Version</a></nav>
     <div class="corner location"><img src="./mark.svg" alt="">NEW MERIDIAN <b>//</b> 2089</div>
     <main>
       <h1 aria-label="Magna-Man">
@@ -77,6 +79,6 @@
     </section>
   </div>
   <div id="failure" hidden></div>
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/edition.js"></script>
 </body>
 </html>

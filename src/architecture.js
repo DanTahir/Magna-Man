@@ -1,151 +1,235 @@
 import * as T from 'three'
 import { rng } from './city.js'
 import { solid } from './motion.js'
+import { assemblage } from './district.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-// Reuse the Sculta kit, with a shared set of structural and illuminated rails.
-export function architecture(scene, city, models) {
-  const rnd = rng(995)
-  const runs = new Map(),
-    temp = new T.Object3D()
-  function place(name, x, y, z, yaw = 0, w = 1, h = 1, d = 1, roll = 0) {
-    if (!runs.has(name)) runs.set(name, [])
-    temp.position.set(x, y, z)
-    temp.rotation.set(0, yaw, roll, 'YXZ')
-    temp.scale.set(w, h, d)
-    temp.updateMatrix()
-    runs.get(name).push(temp.matrix.clone())
+export function architecture(scene, city, { kit, ad }) {
+  const { place, blocks, build } = assemblage(scene, kit)
+  Object.assign(blocks, {
+    frame: 0x313945,
+    slab: 0x89939c,
+    ledge: 0x101822,
+    ceramic: 0xbdc1ba,
+    bronze: 0xaa7347,
+    cyan: 0x4cddff,
+    rose: 0xff1245,
+    hot: 0xff8732,
+    ice: 0xffecd4,
+  })
+  const rnd = rng(995),
+    ads = []
+  function panel(x, y, z, angle, w, h, n) {
+    const g = new T.PlaneGeometry(w, h)
+    const uv = g.attributes.uv
+    for (let i = 0; i < 4; i++)
+      uv.setXY(i, (n + 0.008 + 0.984 * uv.getX(i)) * 0.25, 0.005 + 0.99 * uv.getY(i))
+    g.rotateY(angle).translate(x, y, z)
+    ads.push(g)
   }
-  const shades = {
-    frame: 0x1c2533,
-    slab: 0x394859,
-    ledge: 0x121b27,
-    cyan: 0x5de7fe,
-    rose: 0xff235e,
-    hot: 0xffb158,
-  }
-  const wire = []
   for (const b of city.towers) {
     const { x, z, w, d, h } = b,
       base = b.lo[1],
       top = b.hi[1]
     const roof = !city.towers.some((o) => o.x === x && o.z === z && o.y > b.y)
-    const style = Math.floor(rnd() * 4)
-    const accent = ['rose', 'cyan', 'hot', 'cyan'][style]
-    const belts = [8.9, 16.3, 11.6, 14.2][style]
-    if (roof && top > 66 && rnd() > 0.43) {
-      const size = 0.64 + rnd() * 0.46
-      place('lantern', x, top, z, 0, size, size, size)
-      city.boxes.push(solid(x, top + size * 2.6, z, size * 14, size * 5.2, size * 14, false))
-      if (style === 1) place('spire', x, top + size * 7.82, z)
+    const style = b.style
+    const accent = ['rose', 'hot', 'cyan', 'ice', 'cyan'][style]
+    if (roof && top > 65 && (top > 104 || rnd() > 0.55)) {
+      const scale = 0.64 + rnd() * 0.61
+      const type = style === 1 || style === 3 ? 'Relay' : style === 2 ? 'Orbit' : 'Beacon'
+      place(type, x, top, z, 0, scale, scale, scale)
+      const volume = (u, v, size, low, high, depth = size) =>
+        city.boxes.push(
+          solid(
+            x + scale * u,
+            top + ((low + high) * scale) / 2,
+            z + scale * v,
+            size * scale,
+            (high - low) * scale,
+            depth * scale,
+            false
+          )
+        )
+      if (type === 'Orbit') {
+        volume(0, 0, 7.3, 0, 11)
+        volume(0, 0, 12.5, 11, 15)
+        volume(0, 0, 4.65, 15, 20)
+        volume(0, 0, 0.64, 20, 32.8)
+      } else if (type === 'Relay') {
+        volume(0, 0, 12.1, 0, 8.8, 9)
+        for (const sign of [-1, 1]) volume(4 * sign, 0, 3.3, 8.8, 26, 5)
+      } else {
+        volume(0, 0, 9.8, 0, 7.6)
+        volume(0, 0, 1.3, 7.6, 28.2)
+      }
     }
     if (roof && !(x === 130 && z === -78)) {
-      place('plant', x - 6.5, top, z + 7)
-      city.boxes.push(solid(x - 6.5, top + 0.96, z + 7, 4.1, 1.92, 3.2, false))
+      for (let i = 0; i < 2; i++) {
+        const bx = x - 6.7,
+          bz = z + 5 + i * 3.43
+        place('Cooler', bx, top, bz)
+        city.boxes.push(solid(bx, top + 0.95, bz, 4.48, 1.9, 2.64, false))
+      }
     }
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2,
         c = Math.cos(a),
         s = Math.sin(a)
-      const width = i % 2 ? d : w
-      const face = (name, u, y, depth, sx = 1, sy = 1, sz = 1, roll = 0) =>
-        place(name, x - s * (w / 2 + depth) + u * c, y, z - c * (d / 2 + depth) - u * s, a, sx, sy, sz, roll)
-      // Recessed window banks separated by solid structural spines.
-      for (const side of [-1, 1]) {
-        const u = side * (width / 2 - 0.97)
-        const start = base || 5.78
+      const width = i % 2 ? d : w,
+        length = i % 2 ? w : d
+      const point = (u, y, v) => [x + s * (length / 2 + v) + u * c, y, z + c * (length / 2 + v) - u * s]
+      const face = (name, u, y, v, ...size) => place(name, ...point(u, y, v), a, ...size)
+      const lo = base || 6,
+        H = top - lo
+      const stride = [11.4, 17.1, 14.4, 12.6, 16][style]
+      face('ledge', 0, top - 0.67, 0.11, width + 0.15, 1.29, 0.54)
+      face('slab', 0, top - 0.08, 0.18, width + 0.35, 0.165, 0.56)
+      face(accent, 0, top - 0.359, 0.4, width, 0.069, 0.09)
+      for (const sign of [-1, 1]) {
         face(
-          style === 2 ? 'flute' : 'buttress',
-          u,
-          start,
-          -0.083,
-          style === 2 ? 0.55 : 0.85,
-          (top - start) / (style === 2 ? 10 : 9.7),
-          0.73
+          'Pier' + [0, 1, 2, 0, 1][style],
+          sign * (width / 2 - 0.98),
+          lo,
+          -0.04,
+          style === 2 ? 1.55 : 0.94,
+          H / 10,
+          0.98
         )
-        if (style === 3) face('frame', side * width * 0.27, (top + start) / 2, 0.14, 0.54, top - start, 0.49)
+        if (style === 3 || style === 4) face('frame', sign * width * 0.223, lo + H * 0.5, 0.18, 0.73, H, 0.66)
+        if (style === 1)
+          for (let j = 0; j < 3; j++)
+            face('bronze', sign * (width * 0.28 + j * 0.8), lo + H * 0.5, 0.22, 0.13, H, 0.68)
       }
-      if (style === 0 || style === 2)
-        face('flute', width * 0.125, base || 6, -0.075, 0.89, (h - (base ? 0 : 6)) / 10, 0.87)
-      face('frame', 0, top - 0.26, 0.038, width, 0.44, 0.48)
-      face('ledge', 0, top - 0.96, 0.067, width, 0.39, 0.59)
-      if (roof) {
-        for (const sign of [-1, 1])
-          face('rose', sign * (width / 2 - 0.55), top + 0.075, -0.46, 0.189, 0.17, 0.19)
-      }
-      for (let y = top - belts; y > base + 7.5; y -= belts) {
-        face('frame', 0, y, 0.18, width + 0.14, 0.64, 0.69)
-        face('slab', 0, y + 0.31, 0.22, width + 0.24, 0.08, 0.79)
-        face('ledge', 0, y - 0.55, 0.045, width, 0.44, 0.16)
-        if (style === 2 || style === 1) {
-          face(accent, width * 0.32, y - 0.093, 0.55, width * 0.24, 0.057, 0.086)
-          for (let k = 0; k < 4; k++)
-            face('ledge', -width * 0.32, y + 0.47 + k * 0.167, 0.18, width * 0.15, 0.105, 0.66)
+      if (style === 0 || style === 3) face('Pier0', 0, lo, 0, 1.5, H / 10, 1.1)
+      for (let y = top - stride; y > lo + 1; y -= stride) {
+        face('Sill', 0, y, 0.025, width * 0.1, style === 1 ? 0.63 : 1, 1)
+        if (style === 2) {
+          const rise = Math.min(stride, top - y - 1),
+            run = width * 0.43
+          for (const side of [-1, 1])
+            face(
+              'ceramic',
+              side * run * 0.5,
+              y + rise * 0.5,
+              0.53,
+              0.57,
+              Math.hypot(rise, run),
+              0.6,
+              side * Math.atan2(run, rise) * (Math.round((top - y) / stride) % 2 ? 1 : -1)
+            )
         }
+        if (style === 0 || style === 3) {
+          for (let j = 0; j < 3; j++) {
+            const yp = y + ((j + 0.65) * stride) / 3
+            if (yp < top - 1) face('Terrace', width * (style === 0 ? -0.22 : 0.31), yp, -0.085, 1.03, 1, 0.85)
+          }
+        }
+        if (style === 4)
+          for (let j = 0; j < 3; j++) face('slab', 0, y + 0.55 + j * 0.34, 0.265, width - 0.4, 0.084, 0.52)
+      }
+
+      // A few art-directed placements on the opening route. Other screens follow the district seed.
+      const avenue = (x === 26 && z === -26 && i === 3) || (x === -26 && z === -78 && i === 1)
+      if (H > 20 && (avenue || rnd() < 0.175)) {
+        const n = avenue ? (x > 0 ? 0 : 1) : Math.floor(rnd() * 4)
+        const ht = avenue ? 29 : Math.min(H - 3, 15 + rnd() * 16),
+          wd = ht * 0.5
+        const mid = avenue ? (x > 0 ? 35 : 39) : top - ht * 0.5 - 2.4
+        const u = avenue ? (x > 0 ? 5 : -3) : (rnd() - 0.5) * 6
+        face('ledge', u, mid, 0.76, wd + 0.65, ht + 0.71, 0.79)
+        panel(...point(u, mid, 1.17), a, wd, ht, n)
+        for (const t of [-1, 1]) face('frame', u + t * (wd / 2 + 0.18), mid, 0.95, 0.15, ht + 0.86, 0.56)
+        face('ice', u, mid + ht / 2 + 0.17, 1.18, wd * 0.96, 0.072, 0.05)
       }
       if (base === 0) {
-        face('frame', 0, 5.56, 0.16, width, 1.63, 0.34)
-        face('ledge', 0, 4.73, 0.57, width + 0.2, 0.18, 1.48)
-        face(accent, 0, 4.61, 0.97, width - 0.67, 0.067, 0.17)
-        for (let j = -2; j <= 2; j++) face('frame', (j * width) / 5, 2.36, 0.18, 0.31, 4.72, 0.43)
-        face('lightbox', width * 0.3, 0, 0.58, 0.9, 0.93, 0.9)
-        face('streetlight', -width * 0.23, 0, 1.11)
-        if (rnd() > 0.75) wire.push([x - s * (w / 2 + 1), z - c * (d / 2 + 1), a, width])
+        face('frame', 0, 5.61, 0.18, width, 1.91, 0.32)
+        face('ledge', 0, 4.68, 0.56, width + 0.11, 0.22, 1.59)
+        face(accent, 0, 4.58, 1.32, width - 0.37, 0.091, 0.14)
+        for (let j = -2; j <= 2; j++) face('frame', (width * j) / 5, 2.33, 0.14, 0.27, 4.66, 0.47)
+        face('Vend', width * 0.223, 0, 0.48)
+        face('Transit', -width * 0.32, 0, length < 32 ? 1.5 : 0.47)
+        face('ledge', -4, 1.62, 0.22, 1.31, 3.2, 0.15)
+        panel(...point(-4, 1.71, 0.31), a, 1.21, 2.5, Math.floor(rnd() * 4))
       }
     }
   }
-  for (const [x, z, a, width] of wire) {
-    const h = 6 + rnd() * 2
-    for (let i = 0; i < 9; i++) {
-      const dx = width / 9,
-        u = (i - 4) * dx
-      const dip = (4 * u) / width ** 2
-      place(
-        'ledge',
-        x + Math.cos(a) * u,
-        h + u * dip,
-        z - Math.sin(a) * u,
-        a,
-        dx * 1.03,
-        0.051,
-        0.051,
-        Math.atan(dip * 2)
-      )
-    }
-  }
+  const panels = new T.Mesh(
+    mergeGeometries(ads),
+    new T.ShaderMaterial({
+      uniforms: { poster: { value: ad }, time: { value: 0 } },
+      vertexShader: `varying vec2 vUv;varying float dist;void main(){
+      vUv=uv;dist=distance(position,cameraPosition);
+      gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 vUv;varying float dist;uniform sampler2D poster;uniform float time;
+      void main(){
+        if(dist<1.3)discard;
+        vec3 c=texture2D(poster,vUv).rgb*1.62;
+        float s=1.-smoothstep(.001,.003,fwidth(vUv.y));
+        c*=1.+s*.18*sin(vUv.y*3280.);
+        c+=.13*smoothstep(.906,1.,cos(vUv.y*3.14159-time*.61))*c;
+        c+=vec3(.005,.011,.02);
+        gl_FragColor=vec4(mix(c,vec3(.039,.083,.155),1.-exp(-.000055*dist*dist)),1.);
+      }`,
+    })
+  )
+  scene.add(panels)
   for (const b of city.decks) {
-    const length = Math.max(b.w, b.d),
+    const len = Math.max(b.w, b.d),
       a = b.w > b.d ? 0 : Math.PI / 2
-    const y = b.hi[1]
+    const y = b.hi[1],
+      s = Math.sin(a),
+      c = Math.cos(a)
     for (const sign of [-1, 1]) {
-      const x = b.x + Math.sin(a) * sign * (Math.min(b.w, b.d) / 2 - 0.11)
-      const z = b.z + Math.cos(a) * sign * (Math.min(b.w, b.d) / 2 - 0.11)
-      place('frame', x, y + 0.69, z, a, length, 0.12, 0.15)
-      place('frame', x, y + 0.27, z, a, length, 0.09, 0.11)
-      for (let u = 1; u < length; u += 3.36) {
-        place(
-          'slab',
-          x + Math.cos(a) * (u - length / 2),
-          y + 0.355,
-          z - Math.sin(a) * (u - length / 2),
-          a,
-          0.067,
-          0.71,
-          0.154
-        )
-      }
-      place('ledge', x, y - 1.52, z, a, length, 0.4, 0.53)
-      place('cyan', x, y - 1.71, z, a, length, 0.068, 0.48)
+      const x = b.x + s * sign * (Math.min(b.w, b.d) / 2 - 0.11)
+      const z = b.z + c * sign * (Math.min(b.w, b.d) / 2 - 0.11)
+      place('frame', x, y + 0.7, z, a, len, 0.14, 0.15)
+      place('slab', x, y + 0.27, z, a, len, 0.07, 0.13)
+      place('ledge', x, y - 1.45, z, a, len, 0.53, 0.45)
+      place('cyan', x, y - 1.67, z, a, len, 0.072, 0.49)
+      for (let u = -len / 2; u < len / 2; u += 3.2)
+        place('frame', x + c * u, y + 0.355, z - s * u, a, 0.11, 0.75, 0.154)
+      if (len < 100)
+        for (let j = -3; j <= 3; j++) {
+          place(
+            'frame',
+            x + c * 4 * j,
+            y - 1.76,
+            z - s * 4 * j,
+            a,
+            0.38,
+            2.72,
+            0.33,
+            Math.PI * 0.27 * Math.sign(j)
+          )
+          place('hot', x + c * 4 * j, y - 0.52, z - s * 4 * j, a, 2.25, 0.18, 0.4)
+        }
     }
   }
-  for (const [key, instances] of runs) {
-    const fixture = models.library.city[key] || (key === 'spire' ? models.library.spire.crown : null)
-    const material = fixture
-      ? models.material('city', 0xffffff)
-      : ['cyan', 'hot', 'rose'].includes(key)
-        ? new T.MeshBasicMaterial({ color: new T.Color(shades[key]).multiplyScalar(2.65) })
-        : new T.MeshStandardMaterial({ color: shades[key], metalness: 0.66, roughness: 0.42 })
-    const batch = new T.InstancedMesh(fixture || new T.BoxGeometry(), material, instances.length)
-    instances.forEach((mx, i) => batch.setMatrixAt(i, mx))
-    scene.add(batch)
+  const trams = Array.from({ length: 6 }, () => place('Rail', 0, 0, 0))
+  const couriers = Array.from({ length: 34 }, () => place('Skiff', 0, 0, 0))
+  const draw = build()
+  return (camera, t) => {
+    panels.material.uniforms.time.value = t
+    trams.forEach((m, i) => {
+      const x = ((t * 26 + (i % 3) * 17.8 + (i < 3 ? 415 : 53)) % 644) - 322
+      m.makeRotationY(i < 3 ? 0 : -Math.PI / 2).setPosition(
+        i < 3 ? -156 : x,
+        i < 3 ? 14.7 : 18.7,
+        i < 3 ? -x : -156
+      )
+    })
+    couriers.forEach((m, i) => {
+      const z = ((t * (13 + (i % 5)) + i * 139 + 372) % 644) - 322,
+        lane = ((i % 9) - 4) * 52,
+        sign = i % 2 ? 1 : -1
+      const xAxis = i % 4 < 2,
+        y = 48 + (i % 7) * 12 + Math.sin(t + i)
+      m.makeRotationY((xAxis ? -Math.PI / 2 : 0) + (sign < 0 ? Math.PI : 0)).setPosition(
+        xAxis ? z * sign : lane,
+        y,
+        xAxis ? lane : -z * sign
+      )
+    })
+    draw(camera)
   }
 }

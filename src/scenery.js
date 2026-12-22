@@ -1,8 +1,8 @@
+import { atmosphere } from './atmosphere.js'
 import { architecture } from './architecture.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rng } from './city.js'
-import { solid } from './motion.js'
 import { shops } from './shops.js'
 
 import { skyFrag, vWorld, facade, road } from './skyline.js'
@@ -37,7 +37,7 @@ function signs(scene, towers, random) {
   tex.colorSpace = T.SRGBColorSpace
   const geos = []
   for (const b of towers) {
-    if (random() > 0.6 || b.h < 25) continue
+    if (random() > 0.34 || b.h < 25) continue
     const idx = Math.floor(random() * 8)
     const h = Math.min(26, b.h * 0.74),
       w = h / 5.6
@@ -46,24 +46,31 @@ function signs(scene, towers, random) {
     for (let i = 0; i < uv.count; i++) uv.setX(i, (idx + 0.015 + uv.getX(i) * 0.97) / 8)
     const angle = random() > 0.54 ? 0 : Math.PI / 2,
       s = random() > 0.5 ? 1 : -1
-    const x = angle ? b.x + s * (b.w / 2 + 0.7) : b.x - b.w * 0.28
-    const z = angle ? b.z - b.d * 0.28 : b.z + s * (b.d / 2 + 0.7)
+    const x = angle ? b.x + s * (b.w / 2 + 0.86) : b.x - b.w * 0.28
+    const z = angle ? b.z - b.d * 0.28 : b.z + s * (b.d / 2 + 0.86)
     g.rotateY(angle + (s < 0 ? Math.PI : 0)).translate(x, b.hi[1] - h * 0.62, z)
     geos.push(g)
   }
   scene.add(new T.Mesh(mergeGeometries(geos), new T.MeshBasicMaterial({ map: tex })))
 }
 
-export function environment(scene, city, models) {
-  scene.fog = new T.FogExp2(0x513b76, 0.005)
-  scene.add(new T.HemisphereLight(0xd1daff, 0xff8095, 1.65))
-  const sun = new T.DirectionalLight(0xffd0b6, 2.5)
-  sun.position.set(3, 5, 4)
-  scene.add(sun)
-  const rim = new T.DirectionalLight(0x91cfff, 2.4)
+export function environment(scene, city, assets) {
+  scene.fog = new T.FogExp2(0x25496a, 0.0062)
+  scene.add(new T.HemisphereLight(0xd1e2ff, 0x9d6085, 1.22))
+  const sun = new T.DirectionalLight(0xffcfac, 2.22)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(1024, 1024)
+  Object.assign(sun.shadow.camera, { left: -6, right: 6, bottom: -6, top: 6, near: 0.5, far: 39 })
+  sun.shadow.normalBias = 0.005
+  sun.shadow.bias = -0.00017
+  sun.shadow.radius = 2
+  scene.add(sun, sun.target)
+  const rim = new T.DirectionalLight(0x71ccff, 2.6)
   rim.position.set(-4, 2, -4)
   scene.add(rim)
-  const uniforms = { time: { value: 0 }, sunX: { value: 0.28 } }
+  const uniforms = { time: { value: 0 } }
+  for (const key of ['panorama', 'stores', 'concrete', 'concreteNormal', 'asphalt', 'asphaltNormal'])
+    uniforms[key] = { value: assets[key] }
   const sky = new T.Mesh(
     new T.SphereGeometry(800, 48, 32),
     new T.ShaderMaterial({
@@ -79,35 +86,22 @@ export function environment(scene, city, models) {
   scene.add(sky)
   const rnd = rng(74),
     geos = []
-  function block(x, y, z, w, h, d, type = 0, seed = rnd()) {
+  function block(x, y, z, w, h, d, type = 0, seed = rnd(), style = Math.floor(seed * 5)) {
     const g = new T.BoxGeometry(w, h, d).translate(x, y, z)
     const data = []
-    for (let i = 0; i < 24; i++) data.push(seed, y + h / 2, type)
-    g.setAttribute('data', new T.Float32BufferAttribute(data, 3))
+    for (let i = 0; i < 24; i++) data.push(seed, y + h / 2, type, style)
+    g.setAttribute('data', new T.Float32BufferAttribute(data, 4))
     geos.push(g)
   }
-  const spires = []
+  const districts = new Map()
   for (const b of city.towers) {
-    const { x, y, z, w, h, d } = b,
-      top = b.hi[1]
-    block(x, y, z, w, h, d)
-    if (city.towers.some((o) => o !== b && o.x === x && o.z === z && o.y > y)) continue
-    if (rnd() > 0.65 && h > 45) {
-      spires.push(new T.Matrix4().makeTranslation(x, top, z))
-      city.boxes.push(solid(x, top + 2, z, 6, 4, 6, false), solid(x, top + 14.5, z, 1, 21, 1, false))
-    }
-    for (let i = 0; i < 3; i++) {
-      const s = 2 + rnd() * 3
-      const bx = x + (rnd() - 0.5) * w * 0.58,
-        bz = z + (rnd() - 0.5) * d * 0.58
-      if (x === 130 && z === -78) continue
-      block(bx, top + s * 0.21, bz, s, s * 0.42, s * 0.75, 1, 0.19)
-      city.boxes.push(solid(bx, top + s * 0.21, bz, s, s * 0.42, s * 0.75, false))
-    }
+    const { x, y, z, w, h, d } = b
+    const key = x + ':' + z
+    if (!districts.has(key)) districts.set(key, Math.floor(rnd() * 5))
+    b.style = districts.get(key)
+    b.shopSeed = rnd()
+    block(x, y, z, w, h, d, 0, b.shopSeed, b.style)
   }
-  const spire = new T.InstancedMesh(models.library.spire.crown, models.material('spire', 0), spires.length)
-  spires.forEach((m, i) => spire.setMatrixAt(i, m))
-  scene.add(spire)
   for (const b of city.decks) {
     block(b.x, b.y, b.z, b.w, b.h, b.d, 2)
     if (b.w > 400 || b.d > 400)
@@ -127,15 +121,22 @@ export function environment(scene, city, models) {
   for (let i = -13; i <= 13; i++)
     for (let j = -13; j <= 13; j++) {
       if (Math.abs(i) <= 6 && Math.abs(j) <= 6) continue
-      const h = 24 + rnd() ** 1.35 * 180
+      const h = 24 + rnd() ** 1.35 * 202
       block(i * 53, h / 2, j * 53, 22 + rnd() * 19, h, 19 + rnd() * 18, -1)
-      if (rnd() < 0.4) block(i * 53, h + 10, j * 53, 6, 20, 6, -1)
+      if (rnd() < 0.61) {
+        const crown = 9 + rnd() * 35
+        block(i * 53, h + crown / 2, j * 53, 13, crown, 16, -1)
+        block(i * 53 + 4, h + crown + 15, j * 53, 1.1, 30, 1.2, -1)
+      }
     }
   scene.add(
-    new T.Mesh(mergeGeometries(geos), new T.ShaderMaterial({ vertexShader: vWorld, fragmentShader: facade }))
+    new T.Mesh(
+      mergeGeometries(geos),
+      new T.ShaderMaterial({ uniforms, vertexShader: vWorld, fragmentShader: facade })
+    )
   )
   const lake = new T.WebGLRenderTarget(640, 384, { type: T.UnsignedByteType })
-  const wet = { puddle: { value: lake.texture }, reflected: { value: 0 } }
+  const wet = { ...uniforms, puddle: { value: lake.texture }, reflected: { value: 0 } }
   const pavement = new T.Mesh(
     new T.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({ uniforms: wet, vertexShader: vWorld, fragmentShader: road })
@@ -144,14 +145,20 @@ export function environment(scene, city, models) {
   scene.add(pavement)
   signs(scene, city.towers, rnd)
   shops(scene, city.towers)
-  architecture(scene, city, models)
-  const moving = []
-  for (let i = 0; i < 6; i++) {
-    const car = models.actor('rail')
-    scene.add(car)
-    moving.push(car)
-  }
+  const draw = architecture(scene, city, assets)
+  const weather = atmosphere(scene, city)
   return (camera, t, menu, renderer) => {
+    camera.updateMatrixWorld()
+    // Keep the shadow texels local to the chase camera and cut down the
+    // sunset key light in the shaded street canyon.
+    const height = T.MathUtils.smoothstep(camera.position.y, 3, 69)
+    sun.position.copy(camera.position).add(new T.Vector3(6, 11, -9))
+    sun.target.position.copy(camera.position)
+    sun.intensity = 0.76 + 1.62 * height
+    rim.intensity = 1.82 + 0.63 * height
+    scene.environmentIntensity = 0.47 + 0.24 * height
+    uniforms.time.value = t
+    draw(camera, t)
     wet.reflected.value = menu ? 0 : 1 - T.MathUtils.smoothstep(camera.position.y, 12, 42)
     if (wet.reflected.value > 0) {
       reflection.copy(camera)
@@ -164,13 +171,7 @@ export function environment(scene, city, models) {
       renderer.render(scene, reflection)
       pavement.visible = true
     }
+    weather(t, menu)
     sky.position.copy(camera.position)
-    uniforms.time.value = t
-    uniforms.sunX.value = menu ? camera.aspect * 0.108 : 0.28
-    moving.forEach((car, i) => {
-      const x = ((t * 26 + (i % 3) * 17.8 + (i < 3 ? 415 : 53)) % 644) - 322
-      car.position.set(i < 3 ? -156 : x, i < 3 ? 14.7 : 18.7, i < 3 ? -x : -156)
-      car.rotation.y = i < 3 ? 0 : -Math.PI / 2
-    })
   }
 }

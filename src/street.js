@@ -1,32 +1,10 @@
 import * as T from 'three'
 import { rng } from './city.js'
 import { walk } from './actors.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { hubs, hubTransform } from './fleet.js'
 
-const hubs = [
-  [-1, -1],
-  [-1, 1],
-  [1, -1],
-  [1, 1],
-]
-const hubTransform = (s, end, angle = 0) =>
-  new T.Matrix4()
-    .makeRotationY(s === 1 ? 0 : Math.PI)
-    .multiply(new T.Matrix4().makeRotationX(-angle * s))
-    .setPosition(s * 0.945, 0.36, end * 1.48)
-function coachwork(models, gt) {
-  const { taxi } = models.library
-  return mergeGeometries([taxi.chassis, gt ? taxi.touring : taxi.coupe])
-}
 export function displayCar(models, gt, color) {
-  const car = new T.Group()
-  car.add(new T.Mesh(coachwork(models, gt), models.material('taxi', color)))
-  for (const [s, end] of hubs) {
-    const mesh = new T.Mesh(models.library.wheel.hub, models.material('wheel', 0))
-    mesh.applyMatrix4(hubTransform(s, end))
-    car.add(mesh)
-  }
-  return car
+  return models.fleet.display(gt, color)
 }
 
 function pool(scene, geometry, material, count) {
@@ -41,12 +19,25 @@ export function streets(scene, models) {
   const rnd = rng(535),
     pop = []
   const colors = [0x2a3442, 0xff6605, 0x741233, 0x087f98, 0x1744b4, 0xc40119, 0xd8dadd, 0x908069]
-  const shells = [coachwork(models, false), coachwork(models, true)]
-  const fleets = colors.map((color, i) => pool(scene, shells[i % 2], models.material('taxi', color), 90))
-  const wheels = pool(scene, models.library.wheel.hub, models.material('wheel', 0), 96)
-  const distantWheel = new T.CylinderGeometry(0.36, 0.36, 0.23, 14).rotateZ(Math.PI / 2)
-  const tires = pool(scene, distantWheel, new T.MeshStandardMaterial({ color: 0x0b0c11 }), 480)
-  const footprint = new T.PlaneGeometry(2.82, 5.73).rotateX(-Math.PI / 2)
+  const { geometry, metal } = models.fleet
+  const fleet = (name) => pool(scene, geometry[name], metal, 128)
+  const modelsByRange = ['Apex', 'Nova'].map((name) => ({
+    close: fleet(name),
+    glass: pool(scene, models.fleet.windows[name], models.fleet.tint, 16),
+    distance: fleet(name + 'LOD'),
+    wheel: fleet(name + 'Wheel'),
+  }))
+  const brakes = fleet('Brake'),
+    rims = pool(scene, geometry.WheelLOD, metal, 256)
+  const distantWheel = new T.CylinderGeometry(0.38, 0.38, 0.254, 12).rotateZ(Math.PI / 2)
+  const tires = pool(scene, distantWheel, new T.MeshStandardMaterial({ color: 0x14151c }), 480)
+  const fleets = [
+    ...modelsByRange.flatMap((f) => [f.close, f.glass, f.distance, f.wheel]),
+    brakes,
+    rims,
+    tires,
+  ]
+  const footprint = new T.PlaneGeometry(3.09, 5.98).rotateX(-Math.PI / 2)
   const shadows = pool(
     scene,
     footprint,
@@ -55,8 +46,12 @@ export function streets(scene, models) {
       depthWrite: false,
       vertexShader:
         'varying vec2 p; void main(){p=uv*2.-1.;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}',
-      fragmentShader:
-        'varying vec2 p;void main(){gl_FragColor=vec4(.002,.002,.003,(1.-smoothstep(.48,1.,max(abs(p.x),abs(p.y))))*.92);}',
+      fragmentShader: `varying vec2 p; void main(){
+          vec2 q=abs(p);
+          float body=1.-smoothstep(.49,.99,max(q.x,q.y));
+          float tires=1.-smoothstep(.063,.201,length(q-vec2(.575,.49)));
+          gl_FragColor=vec4(.001,.002,.003,.972*max(body,tires));
+        }`,
     }),
     120
   )
@@ -75,18 +70,34 @@ export function streets(scene, models) {
   )
   const lights = pool(
     scene,
-    new T.PlaneGeometry(2.45, 4.6).rotateX(-Math.PI / 2),
+    new T.PlaneGeometry(2.85, 7.2).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({
       transparent: true,
       blending: T.AdditiveBlending,
       depthWrite: false,
       vertexShader:
         'varying vec2 p;void main(){p=uv;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}',
-      fragmentShader:
-        'varying vec2 p;void main(){vec2 q=vec2((p.x-.5)*2.,(p.y-.18)*1.25);float d=length(q);gl_FragColor=vec4(.21,.48,.69,.5*(1.-smoothstep(.03,.88,d)));}',
+      fragmentShader: `varying vec2 p;void main(){float w=pow(p.y,.5);float edge=abs(p.x-.5);
+       float f=(1.-smoothstep(.0,.96,p.y))*smoothstep(0.,.11,p.y)*(1.-smoothstep(.03+.12*w,.08+.405*w,edge));
+       gl_FragColor=vec4(.35,.70,1.,.55*f);}`,
     }),
     240
   )
+  const brakeLights = pool(
+    scene,
+    new T.PlaneGeometry(2.35, 2.1).rotateX(-Math.PI / 2),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      vertexShader:
+        'varying vec2 p; void main(){p=uv;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}',
+      fragmentShader:
+        'varying vec2 p;void main(){float k=1.-smoothstep(.14,.55,abs(p.x-.5));gl_FragColor=vec4(1.,.007,.022,.31*k*(1.-smoothstep(.01,.98,abs(p.y-.64)*1.91)));}',
+    }),
+    120
+  )
+  const paintColors = colors.map((v) => new T.Color(v))
   const cars = [],
     matrix = new T.Matrix4(),
     center = new T.Vector3()
@@ -102,7 +113,7 @@ export function streets(scene, models) {
             lane,
             offset: j * 52 + (across ? 0 : 26),
             rotation,
-            fleet: fleets[Math.floor(rnd() * fleets.length)],
+            paint: Math.floor(rnd() * colors.length),
           })
         }
     }
@@ -123,28 +134,41 @@ export function streets(scene, models) {
     vp = new T.Matrix4(),
     sphere = new T.Sphere(center, 3.5)
   const temp = new T.Matrix4(),
-    lightOffset = [-1, 1].map((s) => new T.Matrix4().makeTranslation(s * 0.72, 0.03, -3.41))
+    lightOffset = [-1, 1].map((s) => new T.Matrix4().makeTranslation(s * 0.624, 0.028, -5.49)),
+    rearOffset = new T.Matrix4().makeTranslation(0, 0.029, 2.53),
+    fixed = hubs.map(([s, end]) => hubTransform(s, end, s === end ? Math.PI : 0))
   return (camera, t) => {
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    wheels.count = tires.count = shadows.count = lights.count = 0
-    const offsets = hubs.map(([s, end]) => hubTransform(s, end, (t * 10.4) / 0.36))
+    brakeLights.count = shadows.count = lights.count = 0
+    const offsets = hubs.map(([s, end]) => hubTransform(s, end, (t * 10.4) / 0.38))
     for (const mesh of fleets) mesh.count = 0
-    for (const { across, s, lane, offset, rotation, fleet } of cars) {
+    for (const { across, s, lane, offset, rotation, paint } of cars) {
       const u = (((t * 10.4 + offset) % 624) - 312) * s
       center.set(across ? u : lane, 0, across ? lane : -u)
       const dist = center.distanceToSquared(camera.position)
       if (dist > 137 ** 2 || !frustum.intersectsSphere(sphere)) continue
       matrix.makeRotationY(rotation).setPosition(center)
+      const kit = modelsByRange[paint % 2]
+      const fleet = dist < 19 ** 2 ? kit.close : kit.distance
+      if (fleet === kit.close) kit.glass.setMatrixAt(kit.glass.count++, matrix)
+      fleet.setColorAt(fleet.count, paintColors[paint])
       fleet.setMatrixAt(fleet.count++, matrix)
-      const rolling = dist < 32 ** 2 ? wheels : tires
-      for (const offset of offsets)
-        rolling.setMatrixAt(rolling.count++, temp.multiplyMatrices(matrix, offset))
+      const rolling = dist < 15 ** 2 ? kit.wheel : dist < 47 ** 2 ? rims : tires
+      for (let j = 0; j < 4; j++) {
+        rolling.setMatrixAt(rolling.count++, temp.multiplyMatrices(matrix, offsets[j]))
+        if (dist < 15 ** 2) brakes.setMatrixAt(brakes.count++, temp.multiplyMatrices(matrix, fixed[j]))
+      }
+      brakeLights.setMatrixAt(brakeLights.count++, temp.multiplyMatrices(matrix, rearOffset))
       shadows.setMatrixAt(shadows.count++, temp.copy(matrix).setPosition(center.x, 0.026, center.z))
       for (const offset of lightOffset)
         lights.setMatrixAt(lights.count++, temp.multiplyMatrices(matrix, offset))
     }
-    for (const mesh of [...fleets, wheels, tires, shadows, lights]) mesh.instanceMatrix.needsUpdate = true
+    for (const mesh of [...fleets, brakeLights, shadows, lights]) {
+      if (!mesh.count) continue
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
     steps.count = 0
     for (const { obj, speed, way, across, offset } of pop) {
       const u = ((((t * speed + offset) % 640) + 640) % 640) - 320

@@ -20,6 +20,7 @@ export function film(renderer) {
   quad.frustumCulled = false
   screen.add(quad)
   const params = {
+    rush: { value: 0 },
     depthMap: { value: frame.depthTexture },
     frustum: { value: new T.Vector4() },
     source: { value: frame.texture },
@@ -51,6 +52,7 @@ export function film(renderer) {
     }`)
   const finish = shader(`
     uniform sampler2D g0,g1,g2,g3,g4;
+    uniform float rush;
     uniform sampler2D depthMap;
     uniform vec4 frustum;
     float depth(vec2 p){
@@ -75,14 +77,24 @@ export function film(renderer) {
       return 1.-ao*.104;
     }
     void main(){
-      vec3 base=texture2D(source,v).rgb*occlusion(v);
+      vec3 base=texture2D(source,v).rgb;
+      // A short shutter only at the edges. Protect the character and reticle.
+      vec2 off=v-.5;
+      float shutter=rush*smoothstep(.058,.33,dot(off,off));
+      if(shutter>.002){
+        vec2 shift=off*shutter*.008;
+        base=(base*2.+texture2D(source,v-shift).rgb+texture2D(source,v+shift).rgb+
+          texture2D(source,v-shift*2.).rgb+texture2D(source,v+shift*2.).rgb)/6.;
+      }
+      base*=occlusion(v);
       vec3 bloom=texture2D(g0,v).rgb*.085+texture2D(g1,v).rgb*.105+
         texture2D(g2,v).rgb*.116+texture2D(g3,v).rgb*.13+texture2D(g4,v).rgb*.14;
       vec3 x=max(base+bloom*.59,vec3(0.));
       x*=1.0-.23*smoothstep(.13,.57,dot(v-.5,v-.5));
       x=x*(1.+x*.17)/(1.+x*.91);
       x=pow(max(x,vec3(0.)),vec3(.465));
-      x=1.05*x-.018;
+      x=1.105*x-.028;
+      x=mix(vec3(dot(x,vec3(.2126,.7152,.0722))),x,1.055);
       float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
       gl_FragColor=vec4(x+(grain-.5)*.016,1.);
     }`)
@@ -97,7 +109,22 @@ export function film(renderer) {
       renderer.setRenderTarget(frame)
       renderer.clear()
     },
-    end(view) {
+    defocus() {
+      // Scatter highlights in the title background without softening the live suit.
+      params.first.value = false
+      quad.material = blur
+      let src = frame
+      for (const dst of [glow[0], glow[1], frame]) {
+        params.source.value = src.texture
+        params.delta.value.set(1 / src.width, 1 / src.height)
+        blur.uniformsNeedUpdate = true
+        renderer.setRenderTarget(dst)
+        renderer.render(screen, camera)
+        src = dst
+      }
+    },
+    end(view, speed = 0) {
+      params.rush.value = T.MathUtils.smoothstep(speed, 21, 45)
       params.frustum.value.set(
         view.near,
         view.far,

@@ -2,15 +2,15 @@ import * as T from 'three'
 import { displayCar } from './street.js'
 import { poseTitle, walk } from './actors.js'
 
-export function gallery(models, environment, back) {
+export function gallery(models, environment, back, renderer, assets) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(35, 1, 0.07, 100)
   scene.environment = environment
   scene.environmentIntensity = 0.64
   const $ = (id) => document.getElementById(id)
   const items = [
-    ['LYNX R', '01 / 06     ·     STREET COUPE', displayCar(models, false, 0xfe4106)],
-    ['LYNX GT', '02 / 06     ·     SPORT TOURER', displayCar(models, true, 0x22a2bc)],
+    ['APEX R', '01 / 06     ·     HYPERCAR', displayCar(models, false, 0xfe4106)],
+    ['NOVA GT', '02 / 06     ·     GRAND TOURER', displayCar(models, true, 0x22a2bc)],
     ['MAGNA-MAN', '03 / 06     ·     IRON DUST SUIT', models.actor('hero')],
     ['MERCENARY', '04 / 06     ·     INTERDICTION UNIT', models.actor('merc')],
     ['COURIER', '05 / 06     ·     NEW MERIDIAN', models.actor('courier', 0xc51832)],
@@ -20,12 +20,22 @@ export function gallery(models, environment, back) {
   scene.fog = new T.FogExp2(0x101c30, 0.017)
   const stage = new T.Group()
   scene.add(stage)
+  const reflected = new T.PerspectiveCamera()
+  const mirror = new T.WebGLRenderTarget(880, 512, {
+    type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
+  })
   const mat = new T.ShaderMaterial({
-    uniforms: { foot: { value: new T.Vector2() }, turn: { value: 0 } },
+    uniforms: {
+      reflection: { value: mirror.texture },
+      granite: { value: assets.concrete },
+      bump: { value: assets.concreteNormal },
+      foot: { value: new T.Vector2() },
+      turn: { value: 0 },
+    },
     vertexShader:
-      'varying vec3 pos;void main(){pos=position;gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}',
+      'varying vec3 pos;varying vec4 clip;void main(){pos=position;gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);clip=gl_Position;}',
     fragmentShader: `
-      varying vec3 pos;
+      varying vec3 pos;varying vec4 clip;uniform sampler2D granite,bump,reflection;
       uniform vec2 foot;
       uniform float turn;
       void main(){
@@ -34,11 +44,26 @@ export function gallery(models, environment, back) {
         float shadow=smoothstep(.65,1.35,max(q.x,q.y));
         if(foot.x<1.) shadow=1.-exp(-dot(p,p)*9.);
 
-        vec3 c=vec3(.055,.087,.13)*exp(-.035*dot(p,p));
-        c+=vec3(.02,.12,.24)*exp(-.8*abs(p.x-3.));
-        c+=vec3(.12,.022,.025)*exp(-.71*abs(p.x+3.));
-        c+=.53*vec3(.37,.7,.96)*(1.-smoothstep(.005,.023,abs(length(p)-3.66)));
-        c=mix(c*(.03+.97*shadow),vec3(.0036765,.0069954,.0152085),smoothstep(4.,14.,length(p)));
+        float r=length(p);
+        float angle=atan(p.y,p.x);
+        float floorMask=1.-smoothstep(3.7,13.,r);
+        float spec=texture2D(granite,p*.325).r;
+        vec2 n=texture2D(bump,p*.325).rg-.5;
+        vec3 pool=vec3(.022,.035,.059)*exp(-.037*r*r);
+        pool+=vec3(.006,.078,.118)*exp(-.52*abs(p.x-3.));
+        pool+=vec3(.092,.009,.023)*exp(-.67*abs(p.x+3.));
+        vec2 v=(clip.xy/clip.w)*vec2(.5,-.5)+.5;
+        vec2 uv=v+n*.026+vec2(0.,.003);
+        vec3 reflected=(texture2D(reflection,uv).rgb*2.+texture2D(reflection,uv+vec2(.001,.006)).rgb+texture2D(reflection,uv-vec2(.001,.006)).rgb)*.25;
+        vec3 c=pool*(.36+.82*spec)*(.065+.935*shadow);
+        c+=reflected*(.11+.08*shadow)*smoothstep(.02,.16,v.y);
+        float edge=max(.002,fwidth(r));
+        float rim=1.-smoothstep(.002,.009+edge,abs(r-3.42));
+        float rim2=1.-smoothstep(.004,.018+edge,abs(r-3.53));
+        float ticks=step(.76,cos(180.*angle))*smoothstep(3.26,3.29,r)*(1.-smoothstep(3.36,3.38,r));
+        c+=vec3(.19,.364,.53)*(rim*.18+rim2*step(-.65,sin(6.*angle))*.77+ticks*.42);
+        c+=vec3(.013,.064,.121)*exp(-abs(r-3.53)*6.);
+        c=mix(vec3(.0036765,.0069954,.0152085),c,floorMask);
         gl_FragColor=vec4(c,1.);
       }`,
   })
@@ -75,16 +100,45 @@ export function gallery(models, environment, back) {
     turn,
     zoom,
     idle,
-    drag = null
+    drag = null,
+    elevation = 0
+  const paint = document.createElement('div')
+  paint.id = 'finishes'
+  paint.setAttribute('role', 'group')
+  paint.setAttribute('aria-label', 'Showroom paint')
+  const finishes = [
+    ['Ember', 0xfe4106],
+    ['Lagoon', 0x22a2bc],
+    ['Pearl', 0xeae8e3],
+    ['Violet', 0x5039ad],
+    ['Graphite', 0x20242f],
+  ]
+  function repaint(index, code) {
+    items[index][2].userData.enamel.color.setHex(code)
+    for (const button of paint.children) button.setAttribute('aria-pressed', Number(button.value) === code)
+  }
+  for (const [name, color] of finishes) {
+    const button = document.createElement('button')
+    button.title = name
+    button.setAttribute('aria-label', name)
+    button.value = color
+    button.style.setProperty('--paint', '#' + color.toString(16).padStart(6, '0'))
+    button.onclick = () => repaint(index, color)
+    paint.appendChild(button)
+  }
+  $('gallery').appendChild(paint)
   function select(i) {
     index = (i + items.length) % items.length
     const [name, label, obj] = items[index]
     $('modelName').textContent = name
     $('modelLabel').textContent = label
+    paint.hidden = index >= 2
+    if (index < 2) repaint(index, obj.userData.enamel.color.getHex())
     stage.clear()
     stage.add(obj)
     turn = index < 2 ? Math.PI + 0.92 : Math.PI - 0.44
     mat.uniforms.foot.value.set(...(index < 2 ? [1.18, 2.59] : [0.44, 0.38]))
+    elevation = 0
     zoom = 1
     idle = 2
   }
@@ -93,17 +147,21 @@ export function gallery(models, environment, back) {
   $('closeGallery').onclick = back
   const panel = $('gallery')
   panel.onpointerdown = (e) => {
-    if (!e.target.closest('button')) drag = e.clientX
+    if (!e.target.closest('button')) {
+      drag = [e.clientX, e.clientY]
+      panel.setPointerCapture(e.pointerId)
+    }
   }
   panel.onpointermove = (e) => {
     if (drag === null) return
-    turn += (e.clientX - drag) * 0.009
-    drag = e.clientX
+    turn += (e.clientX - drag[0]) * 0.009
+    elevation = T.MathUtils.clamp(elevation + (e.clientY - drag[1]) * 0.003, -0.14, 1.05)
+    drag = [e.clientX, e.clientY]
     idle = 4
   }
   panel.onpointerup = panel.onpointercancel = panel.onpointerleave = () => (drag = null)
   panel.onwheel = (e) => {
-    zoom = T.MathUtils.clamp(zoom + e.deltaY * 0.00065, 0.59, 1.38)
+    zoom = T.MathUtils.clamp(zoom + e.deltaY * 0.00065, 0.49, 1.38)
   }
   return {
     scene,
@@ -122,6 +180,8 @@ export function gallery(models, environment, back) {
         suit.j.legR.rotation.set(0.07, 0, 0.159)
         suit.j.legL.rotation.set(0.042, 0, -0.159)
         suit.j.shinR.rotation.x = suit.j.shinL.rotation.x = -0.094
+        suit.j.footR.rotation.z = -0.159
+        suit.j.footL.rotation.z = 0.159
         suit.position.y = -0.011
       }
       if (index >= 3) walk(items[index][2], t, 0.04)
@@ -131,11 +191,23 @@ export function gallery(models, environment, back) {
       mat.uniforms.turn.value = turn
       camera.aspect = innerWidth / innerHeight
       const car = index < 2
-      const d = (car ? 6.52 : 4.03) * zoom * Math.max(1, (car ? 1.63 : 0.87) / camera.aspect)
-      const h = car ? 0.68 : 1
-      camera.position.set(0, h + d * (car ? 0.205 : 0.063), d)
+      const d = (car ? 6.85 : 4.32) * zoom * Math.max(1, (car ? 1.63 : 0.87) / camera.aspect)
+      const h = car ? 0.63 : 1.02 + Math.max(0, 1 - zoom) * 0.895
+      const angle = elevation + (car ? 0.2 : 0.06)
+      camera.position.set(0, Math.max(0.19, h + d * Math.sin(angle)), d * Math.cos(angle))
       camera.lookAt(0, h, 0)
       camera.updateProjectionMatrix()
+      reflected.copy(camera)
+      reflected.position.y *= -1
+      reflected.lookAt(0, -h, 0)
+      floor.visible = false
+      const bg = scene.background
+      scene.background = null
+      renderer.setRenderTarget(mirror)
+      renderer.clear()
+      renderer.render(scene, reflected)
+      scene.background = bg
+      floor.visible = true
     },
   }
 }

@@ -103,12 +103,17 @@ export function ironHalo(scene) {
 
 export function filament(scene) {
   const mesh = (col, r) => {
-    const m = new T.Mesh(new T.CylinderGeometry(r, r, 1, 6), new T.MeshBasicMaterial({ color: col }))
+    const material =
+      r > 1
+        ? new T.MeshStandardMaterial({ color: 0x3a414c, metalness: 0.82, roughness: 0.29 })
+        : new T.MeshBasicMaterial({ color: new T.Color(col).multiplyScalar(3.1) })
+    const m = new T.Mesh(new T.CylinderGeometry(r, r, 1, 9), material)
     scene.add(m)
     return m
   }
   const cord = mesh(0x1c1228, 1.58),
     strand = mesh(0xff3955, 0.76)
+  const wire = mesh(0xff4e43, 0.32)
   const cap = new T.Mesh(new T.IcosahedronGeometry(0.18), new T.MeshBasicMaterial({ color: 0xffccc7 }))
   scene.add(cap)
   const bits = new T.InstancedMesh(new T.OctahedronGeometry(), new T.MeshBasicMaterial(), 155)
@@ -117,26 +122,79 @@ export function filament(scene) {
   for (let i = 0; i < 155; i++) bits.setColorAt(i, new T.Color(i % 4 === 0 ? 0xff2244 : 0x17132e))
   scene.add(bits)
   return (from, line, t) => {
-    bits.visible = cap.visible = cord.visible = strand.visible = !!line
+    bits.visible = cap.visible = cord.visible = wire.visible = strand.visible = !!line
     if (!line) return
     const to = from.clone().lerp(line.point, Math.min(1, line.age * 18))
     cap.position.copy(to)
     stretch(cord, from, to, 0.024)
-    stretch(strand, from, to, 0.024)
+    stretch(wire, from, to, 0.026)
+    wire.position.add(new V(-0.031, 0, 0).applyQuaternion(cord.quaternion))
+    stretch(strand, from, to, 0.021)
     strand.position.add(new V(0.029, 0, 0).applyQuaternion(cord.quaternion))
     for (let i = 0; i < 155; i++) {
       const u = (i / 155 + t * 1.37) % 1,
         r = (0.72 + Math.sin(i * 2.1) * 0.4) * 0.079
       o.position.lerpVectors(from, to, u)
-      const a = u * 65 + t * 12
-      o.position.x += Math.cos(a) * r
-      o.position.z += Math.sin(a) * r
+      const a = u * 89 + t * 12
+      o.position.add(new V(Math.cos(a) * r, 0, Math.sin(a) * r).applyQuaternion(cord.quaternion))
       o.rotation.copy(cord.rotation)
       o.scale.set(0.023, 0.1, 0.023)
       o.updateMatrix()
       bits.setMatrixAt(i, o.matrix)
     }
     bits.instanceMatrix.needsUpdate = true
+  }
+}
+
+// A short ribbon follows the two edges of the actual blade. Previous samples
+// stay in world space while the weapon moves, then fade as the dust disperses.
+export function bladeTrace(scene) {
+  const count = 12,
+    strip = new T.BufferGeometry(),
+    indices = []
+  const position = new T.BufferAttribute(new Float32Array(count * 6), 3)
+  const age = new T.BufferAttribute(new Float32Array(count * 2), 1)
+  for (let i = 0; i < count * 2 - 2; i += 2) indices.push(i, i + 1, i + 2, i + 1, i + 2, i + 3)
+  strip.setAttribute('position', position)
+  strip.setAttribute('age', age)
+  strip.setIndex(indices)
+  const trail = new T.Mesh(
+    strip,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      blending: T.AdditiveBlending,
+      vertexShader: `attribute float age; varying vec2 coord;void main(){
+      coord=vec2(float(gl_VertexID%2),age);
+      gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 coord;void main(){
+      float edge=pow(coord.x,7.);
+      gl_FragColor=vec4(1.72,.015+.15*edge,.071+.11*edge,(.16*coord.x+.63*edge)*pow(1.-coord.y,2.));
+    }`,
+    })
+  )
+  trail.frustumCulled = false
+  scene.add(trail)
+  const samples = []
+  return (blade, t) => {
+    if (blade.visible)
+      samples.unshift({
+        t,
+        root: blade.localToWorld(new V(0, 0, -0.19)),
+        tip: blade.localToWorld(new V(0, 0, -1.16)),
+      })
+    while (samples.length && (samples.length > count || t - samples.at(-1).t > 0.154 || samples.at(-1).t > t))
+      samples.pop()
+    trail.visible = samples.length > 1
+    if (!trail.visible) return
+    samples.forEach(({ t: start, root, tip }, i) => {
+      root.toArray(position.array, i * 6)
+      tip.toArray(position.array, i * 6 + 3)
+      age.array[i * 2] = age.array[i * 2 + 1] = (t - start) / 0.154
+    })
+    position.needsUpdate = age.needsUpdate = true
+    strip.setDrawRange(0, (samples.length - 1) * 6)
   }
 }
 

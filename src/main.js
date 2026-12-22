@@ -2,7 +2,11 @@ import { film } from './film.js'
 import { gallery } from './gallery.js'
 import { lightProbe } from './finishes.js'
 import * as T from 'three'
-import { loadModels, poseTitle } from './actors.js'
+import { poseTitle } from './actors.js'
+import { loadHero } from './hero.js'
+import { loadPeople } from './people.js'
+import { loadFleet } from './fleet.js'
+import { district } from './district.js'
 import { layout } from './city.js'
 import { environment } from './scenery.js'
 import { streets } from './street.js'
@@ -16,6 +20,13 @@ let state = 'menu',
   time = 0,
   last = 0
 async function boot() {
+  $('showroom').disabled = $('controls').disabled = $('audio').disabled = true
+  // The GLB loaders discover embedded textures as each model is decoded.
+  let progress = 0
+  T.DefaultLoadingManager.onProgress = (_, loaded, total) => {
+    progress = Math.max(progress, Math.min(99, Math.round((100 * loaded) / total)))
+    $('startText').textContent = 'Loading ' + progress + '%'
+  }
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.autoClear = false
   renderer.shadowMap.enabled = true
@@ -27,11 +38,13 @@ async function boot() {
   world.environment = portrait.environment = lightProbe(renderer)
   world.environmentIntensity = 0.62
   portrait.environmentIntensity = 0.65
-  const city = layout(),
-    models = await loadModels()
+  const city = layout()
+  const [hero, people, fleet, assets] = await Promise.all([loadHero(), loadPeople(), loadFleet(), district()])
+  T.DefaultLoadingManager.onProgress = undefined
+  const models = { actor: (name, color) => (name === 'hero' ? hero() : people(name, color)), fleet }
   const post = film(renderer),
-    exhibit = gallery(models, world.environment, menuScreen)
-  const sky = environment(world, city, models)
+    exhibit = gallery(models, world.environment, menuScreen, renderer, assets)
+  const sky = environment(world, city, assets)
   const traffic = streets(world, models)
   const audio = audioSystem()
   const play = game(world, camera, city, models, audio, panel)
@@ -85,23 +98,24 @@ async function boot() {
   resize()
   window.addEventListener('resize', resize)
   function titleScene() {
-    camera.position.set(0, 84, 3)
-    camera.rotation.set(0.017 - py * 0.012, -px * 0.034, 0, 'YXZ')
+    camera.position.set(0, 74, 6)
+    camera.rotation.set(0.066 - py * 0.012, -px * 0.034, 0, 'YXZ')
     camera.fov = 52
     camera.updateProjectionMatrix()
     poseTitle(suit, time)
     halo(time)
-    lens.position.set(0, 1.21, 2.9)
+    lens.position.set(0, 1.39, 1.84)
     lens.setViewOffset(
       innerWidth,
       innerHeight,
-      -innerWidth * (lens.aspect < 0.9 ? 0.19 : 0.235) + px * 9,
-      innerHeight * 0.06 + py * 7,
+      -innerWidth * (lens.aspect < 0.9 ? 0.19 : 0.221) + px * 9,
+      innerHeight * 0.023 + py * 7,
       innerWidth,
       innerHeight
     )
   }
   $('startText').textContent = 'Start game'
+  $('showroom').disabled = $('controls').disabled = $('audio').disabled = false
   $('start').disabled = false
   function clear() {
     pressed.clear()
@@ -271,16 +285,20 @@ async function boot() {
     post.begin()
     renderer.render(world, camera)
     if (menu) {
+      post.defocus()
       renderer.clearDepth()
       renderer.render(portrait, lens)
     }
-    post.end(menu ? lens : camera)
+    post.end(menu ? lens : camera, menu ? 0 : play.speed)
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
 }
 boot().catch((e) => {
+  T.DefaultLoadingManager.onProgress = undefined
   console.error(e)
   $('failure').hidden = false
-  $('failure').textContent = 'Unable to load Magna-Man. Use a WebGL 2 browser and reload. ' + e.message
+  $('failure').textContent =
+    'Unable to load the Blender Version. Reload in a WebGL 2 browser or try the Sculta Version below. ' +
+    String(e?.message ?? e).slice(0, 160)
 })

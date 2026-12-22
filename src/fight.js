@@ -34,7 +34,7 @@ export function combat(scene, models, boxes, fx, sound, notify) {
   }
   for (const [team, site] of sites.entries())
     for (let i = 0; i < 4; i++) {
-      const obj = models.actor('merc')
+      const obj = models.actor('merc', [0xfff0d8, 0x98c9ff, 0xff7367][team])
       const home = new V(...site).add(new V((i - 1.5) * 3, 1, i % 2 ? 1.5 : -1.5))
       scene.add(obj)
       foes.push({ obj, home, team, i, point: new V() })
@@ -116,8 +116,10 @@ export function combat(scene, models, boxes, fx, sound, notify) {
       e.obj.rotation.y = Math.atan2(-delta.x, -delta.z)
       e.obj.rotation.x = e.flash * 1.8
       walk(e.obj, t * 9 + e.i, Math.min(0.6, (move.length() / (dt || 1)) * 0.32))
+      if (e.obj.j?.aim)
+        e.obj.j.aim.rotation.x = clamp(Math.atan2(delta.y - 0.42, Math.hypot(delta.x, delta.z)), -0.58, 0.64)
       if (visible && e.cool <= 0) {
-        const start = e.point.clone().add(new V(0, 0.35, 0))
+        const start = e.obj.j?.muzzle?.getWorldPosition(new V()) ?? e.point.clone().add(new V(0, 0.35, 0))
         const dest = a.p.clone().addScaledVector(a.v, Math.min(0.32, dist / 83))
         dest.x += Math.sin(3 * t + e.i) * 0.4
         dest.y += Math.cos(1.5 * t + e.i) * 0.47

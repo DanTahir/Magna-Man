@@ -9,8 +9,8 @@ export function shops(scene, towers) {
   atlas.width = 1024
   atlas.height = 2048
   const ctx = atlas.getContext('2d')
-  const names = ['VECTOR', 'SYNTH', 'MOON', 'RAMEN', 'CIRCUIT', 'HALO', 'PARALLAX', 'METRO']
-  const colors = ['#fa365d', '#40dfef', '#9777ff', '#ff7447', '#afe45c', '#36bdfc', '#fd4d98', '#ffca59']
+  const names = ['RAMEN', 'KUMO', 'CIRCUIT', 'NOVA 24', 'VECTOR', 'HALO', 'PARALLAX', 'METRO']
+  const colors = ['#ff523a', '#ff8b33', '#51fff0', '#99de4e', '#ed2f66', '#bb8fff', '#64bbff', '#ffca59']
   ctx.textAlign = 'center'
   for (let i = 0; i < 8; i++) {
     const y = i * 240,
@@ -64,7 +64,9 @@ export function shops(scene, towers) {
       const dx = b.x + s * (b.w * 0.5 + 0.408),
         dz = b.z + c * (b.d * 0.5 + 0.408)
       const t = (rnd() - 0.5) * 15
-      panel(8.4, 1.82, dx + t * c, 5.77, dz - t * s, angle, Math.floor(rnd() * 8))
+      const u = b.shopSeed * 14 + s * 0.37 + c * 0.61
+      const shop = Math.floor((u - Math.floor(u)) * 4)
+      panel(8.4, 1.82, dx + t * c, 5.77, dz - t * s, angle, shop * 2 + Math.floor(rnd() * 2))
       for (const off of [-11, 11]) {
         const x = dx + c * off + s * 0.6,
           z = dz - s * off + c * 0.6

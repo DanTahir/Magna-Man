@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { STEP, newPlayer, clamp, advance, ray, forward, right, anchor } from './motion.js'
 import { poseHero, wrist } from './actors.js'
-import { dust, filament } from './effects.js'
+import { dust, filament, bladeTrace } from './effects.js'
 import { combat } from './fight.js'
 
 const $ = (id) => document.getElementById(id)
@@ -72,22 +72,6 @@ function markers(camera, a, result, preview) {
     const point = e.point.clone().add(new V(0, 1.41, 0))
     badge(point, e.flash ? 'white' : '#ff4e54', 5)
   }
-  const rush = clamp((a.v.length() - 25) / 22, 0, 1)
-  if (rush > 0.1) {
-    ctx.shadowBlur = 0
-    ctx.lineWidth = 1
-    ctx.strokeStyle = 'rgba(187,217,255,' + rush * 0.34 + ')'
-    ctx.beginPath()
-    for (let i = 0; i < 54; i++) {
-      const t = i * 2.4,
-        u = 0.42 + ((performance.now() * 0.0008 + i * 0.79) % 1) * 0.28
-      const x = Math.cos(t) * w,
-        y = Math.sin(t) * h
-      ctx.moveTo(w * 0.5 + x * u, h * 0.5 + y * u)
-      ctx.lineTo(w * 0.5 + x * (u + 0.085), h * 0.5 + y * (u + 0.085))
-    }
-    ctx.stroke()
-  }
 }
 
 export function game(world, camera, city, models, audio, end) {
@@ -115,9 +99,21 @@ export function game(world, camera, city, models, audio, end) {
     })
   )
   shadow.rotation.x = -Math.PI / 2
-  scene.add(shadow)
+  const cast = new T.Mesh(
+    new T.PlaneGeometry(1, 1),
+    new T.ShadowMaterial({
+      color: 0x00020a,
+      opacity: 0.47,
+      depthWrite: false,
+    })
+  )
+  cast.receiveShadow = true
+  cast.rotation.x = -Math.PI / 2
+  const glint = new T.PointLight(0xff0f32, 0, 3.8)
+  scene.add(shadow, cast, glint)
   const fx = dust(scene, 1300),
-    cord = filament(scene)
+    cord = filament(scene),
+    slash = bladeTrace(scene)
   const fight = combat(scene, models, city.boxes, fx, audio.sound, notify)
   let a, elapsed, acc, notice, done, zoom, bank
   const keys = {}
@@ -141,7 +137,7 @@ export function game(world, camera, city, models, audio, end) {
     })
     elapsed = acc = notice = bank = 0
     done = false
-    zoom = 65
+    zoom = 61
     $('notice').textContent = ''
     $('tips').innerHTML = tip
     hero.rotation.set(0, 0, 0)
@@ -153,17 +149,20 @@ export function game(world, camera, city, models, audio, end) {
     const f = forward(yaw).multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch))
     const origin = a.p.clone().add(new V(0, 0.61 - a.land * 0.23, 0))
     const speed = a.v.length()
-    const dist = 4.4 + speed * 0.038
+    const dist = 3.34 + Math.min(speed, 44) * 0.049
     const offset = f.clone().multiplyScalar(-dist).addScaledVector(right(yaw), 0.64)
     const wall = ray(city.boxes, origin, offset.clone().normalize(), offset.length(), 0.21)
     if (wall) offset.setLength(Math.max(0.12, wall.dist - 0.03))
+    // At a wall the camera falls back to first person. Keep shallow facade
+    // trim on the camera side of the near plane during the transition.
+    camera.near = offset.length() < 1.1 ? 0.68 : 0.085
     camera.position.copy(origin).add(offset)
     camera.position.y = Math.max(0.38, camera.position.y)
     if (a.hit) camera.position.y += Math.sin(elapsed * 94) * a.hit * 0.14
     bank = T.MathUtils.damp(bank, clamp(a.v.dot(right(yaw)) * 0.0034, -0.065, 0.065), 5, dt)
     camera.rotation.set(pitch, -yaw, bank, 'YXZ')
     hero.visible = camera.position.distanceTo(a.p) > 0.92
-    zoom = T.MathUtils.damp(zoom, 64 + clamp((speed - 8) * 0.39, 0, 17), 4.5, dt)
+    zoom = T.MathUtils.damp(zoom, 60 + clamp((speed - 8) * 0.48, 0, 20), 4.5, dt)
     camera.fov = zoom
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
@@ -187,9 +186,31 @@ export function game(world, camera, city, models, audio, end) {
     if (a.rope) fx.burst(from, 0xff2346, 3, 1.8, 0.24)
     if (!a.ground && a.v.length() > 23) fx.burst(a.p, 0xf32645, 3, 1, 0.25)
     const result = fight.update(a, keys, hero, camera, dt, elapsed)
+    slash(hero.j.sword, elapsed)
     fx.tick(dt)
     const below = ray(city.boxes, a.p, new V(0, -1, 0), 16)
     const floor = below?.point.y || 0
+    const bounds = below?.box
+    cast.visible = hero.visible && a.p.y - floor < 5
+    if (cast.visible) {
+      // Clip the shadow receiver to the actual ledge under the boots.
+      const x0 = Math.max(a.p.x - 5, bounds?.lo[0] ?? -Infinity)
+      const x1 = Math.min(a.p.x + 5, bounds?.hi[0] ?? Infinity)
+      const z0 = Math.max(a.p.z - 5, bounds?.lo[2] ?? -Infinity)
+      const z1 = Math.min(a.p.z + 5, bounds?.hi[2] ?? Infinity)
+      cast.position.set((x0 + x1) * 0.5, floor + 0.011, (z0 + z1) * 0.5)
+      cast.scale.set(x1 - x0, z1 - z0, 1)
+      cast.material.opacity = 0.48 * (1 - T.MathUtils.smoothstep(a.p.y - floor, 2.5, 5))
+    }
+    const blade = a.blade > 0
+    glint.position.copy(
+      blade
+        ? hero.j.sword.localToWorld(new V(0, 0, -0.59))
+        : a.fire
+          ? wrist(hero, a.rope ? -a.hand : 1)
+          : from
+    )
+    glint.intensity = blade ? 1.08 : a.fire ? (2.25 * a.fire) / 0.126 : a.rope ? 0.18 : 0
     shadow.position.set(a.p.x, floor + 0.035, a.p.z)
     shadow.material.opacity = clamp(0.61 - (a.p.y - floor) * 0.046, 0, 0.6)
     audio.wind(a.v.length())
@@ -228,6 +249,9 @@ export function game(world, camera, city, models, audio, end) {
     keys,
     tick,
     reset,
+    get speed() {
+      return a?.v.length() || 0
+    },
     hide() {
       scene.visible = false
     },
