@@ -10,7 +10,7 @@ Magna-Man shapes iron through touch. His wrist dispensers feed an unlimited supp
 
 ![Swinging up the opening avenue at sunset](docs/swing.jpg)
 
-## New since 0.6
+## New in 0.7
 
 New Meridian has been laid out again from the ground up.
 
