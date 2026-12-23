@@ -23,7 +23,7 @@ test('spawn and every express lift reach three populated floors with clear arriv
       assert.equal(info?.m.id, m.id)
       assert.ok(info.lift)
       const hit = anchor(city.boxes, p, yaw + 0.142, -0.095)
-      assert.ok(hit && city.towers.includes(hit.box))
+      assert.ok(hit && city.walls.includes(hit.box))
       const player = newPlayer()
       player.p.copy(p)
       for (let i = 0; i < 120; i++) advance(player, { yaw, pitch: 0, x: 0, z: 0 }, city.boxes, STEP)

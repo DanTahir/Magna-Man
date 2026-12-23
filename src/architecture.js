@@ -64,61 +64,73 @@ export function architecture(scene, city, assets) {
       face('slab', 0, top - 0.08, 0.18, width + 0.35, 0.165, 0.56)
       face(accent, 0, top - 0.359, 0.4, width, 0.069, 0.09)
       if (i === b.marketSide) continue
-      for (const sign of [-1, 1]) {
-        face(
-          'Pier' + [0, 1, 2, 0, 1][style],
-          sign * (width / 2 - 0.98),
-          lo,
-          -0.04,
-          style === 2 ? 1.55 : 0.94,
-          H / 10,
-          0.98
-        )
-        if (style === 3 || style === 4) face('frame', sign * width * 0.223, lo + H * 0.5, 0.18, 0.73, H, 0.66)
-        if (style === 1)
-          for (let j = 0; j < 3; j++)
-            face('bronze', sign * (width * 0.28 + j * 0.8), lo + H * 0.5, 0.22, 0.13, H, 0.68)
-      }
-      if (style === 0 || style === 3) face('Pier0', 0, lo, 0, 1.5, H / 10, 1.1)
-      for (let y = top - stride; y > lo + 1; y -= stride) {
-        face('Sill', 0, y, 0.025, width * 0.1, style === 1 ? 0.63 : 1, 1)
-        if (style === 2) {
-          const rise = Math.min(stride, top - y - 1),
-            run = width * 0.43
-          for (const side of [-1, 1])
-            face(
-              'ceramic',
-              side * run * 0.5,
-              y + rise * 0.5,
-              0.53,
-              0.57,
-              Math.hypot(rise, run),
-              0.6,
-              side * Math.atan2(run, rise) * (Math.round((top - y) / stride) % 2 ? 1 : -1)
-            )
+      const gates = b.passages?.filter((p) => p.dx === i % 2)
+      if (gates?.length) {
+        // Keep the facade clear from one portal jamb to the other.
+        for (const sign of [-1, 1]) {
+          face('Pier1', sign * (width / 2 - 1.22), lo, -0.04, 0.96, H / 10, 0.98)
+          face('frame', sign * 7.78, lo + H / 2, 0.12, 0.34, H, 0.51)
         }
-        if (style === 0 || style === 3) {
-          for (let j = 0; j < 3; j++) {
-            const yp = y + ((j + 0.65) * stride) / 3
-            if (yp < top - 1) face('Terrace', width * (style === 0 ? -0.22 : 0.31), yp, -0.085, 1.03, 1, 0.85)
+        if (gates.some((p) => !p.tier)) continue
+      } else {
+        for (const sign of [-1, 1]) {
+          face(
+            'Pier' + [0, 1, 2, 0, 1][style],
+            sign * (width / 2 - 0.98),
+            lo,
+            -0.04,
+            style === 2 ? 1.55 : 0.94,
+            H / 10,
+            0.98
+          )
+          if (style === 3 || style === 4)
+            face('frame', sign * width * 0.223, lo + H * 0.5, 0.18, 0.73, H, 0.66)
+          if (style === 1)
+            for (let j = 0; j < 3; j++)
+              face('bronze', sign * (width * 0.28 + j * 0.8), lo + H * 0.5, 0.22, 0.13, H, 0.68)
+        }
+        if (style === 0 || style === 3) face('Pier0', 0, lo, 0, 1.5, H / 10, 1.1)
+        for (let y = top - stride; y > lo + 1; y -= stride) {
+          face('Sill', 0, y, 0.025, width * 0.1, style === 1 ? 0.63 : 1, 1)
+          if (style === 2) {
+            const rise = Math.min(stride, top - y - 1),
+              run = width * 0.43
+            for (const side of [-1, 1])
+              face(
+                'ceramic',
+                side * run * 0.5,
+                y + rise * 0.5,
+                0.53,
+                0.57,
+                Math.hypot(rise, run),
+                0.6,
+                side * Math.atan2(run, rise) * (Math.round((top - y) / stride) % 2 ? 1 : -1)
+              )
           }
+          if (style === 0 || style === 3) {
+            for (let j = 0; j < 3; j++) {
+              const yp = y + ((j + 0.65) * stride) / 3
+              if (yp < top - 1)
+                face('Terrace', width * (style === 0 ? -0.22 : 0.31), yp, -0.085, 1.03, 1, 0.85)
+            }
+          }
+          if (style === 4)
+            for (let j = 0; j < 3; j++) face('slab', 0, y + 0.55 + j * 0.34, 0.265, width - 0.4, 0.084, 0.52)
         }
-        if (style === 4)
-          for (let j = 0; j < 3; j++) face('slab', 0, y + 0.55 + j * 0.34, 0.265, width - 0.4, 0.084, 0.52)
-      }
 
-      // A few art-directed placements on the opening route. Other screens follow the district seed.
-      const avenue = (x === -26 && z === -26 && i === 1) || (x === 26 && z === -78 && i === 3)
-      if (!(x === -26 && z === -78 && i === 0) && H > 20 && (avenue || rnd() < 0.175)) {
-        const n = avenue ? (x > 0 ? 1 : 0) : Math.floor(rnd() * 4)
-        const ht = avenue ? 29 : Math.min(H - 3, 15 + rnd() * 16),
-          wd = ht * 0.5
-        const mid = avenue ? (x > 0 ? 42 : 25.8) : top - ht * 0.5 - 2.4
-        const u = avenue ? (x > 0 ? 5 : -3) : (rnd() - 0.5) * 6
-        face('ledge', u, mid, 0.76, wd + 0.65, ht + 0.71, 0.79)
-        panel(...point(u, mid, 1.17), a, wd, ht, n)
-        for (const t of [-1, 1]) face('frame', u + t * (wd / 2 + 0.18), mid, 0.95, 0.15, ht + 0.86, 0.56)
-        face('ice', u, mid + ht / 2 + 0.17, 1.18, wd * 0.96, 0.072, 0.05)
+        // A few art-directed placements on the opening route. Other screens follow the district seed.
+        const avenue = (x === -26 && z === -26 && i === 1) || (x === 26 && z === -78 && i === 3)
+        if (!(x === -26 && z === -78 && i === 0) && H > 20 && (avenue || rnd() < 0.175)) {
+          const n = avenue ? (x > 0 ? 1 : 0) : Math.floor(rnd() * 4)
+          const ht = avenue ? 29 : Math.min(H - 3, 15 + rnd() * 16),
+            wd = ht * 0.5
+          const mid = avenue ? (x > 0 ? 42 : 25.8) : top - ht * 0.5 - 2.4
+          const u = avenue ? (x > 0 ? 5 : -3) : (rnd() - 0.5) * 6
+          face('ledge', u, mid, 0.76, wd + 0.65, ht + 0.71, 0.79)
+          panel(...point(u, mid, 1.17), a, wd, ht, n)
+          for (const t of [-1, 1]) face('frame', u + t * (wd / 2 + 0.18), mid, 0.95, 0.15, ht + 0.86, 0.56)
+          face('ice', u, mid + ht / 2 + 0.17, 1.18, wd * 0.96, 0.072, 0.05)
+        }
       }
       if (base === 0) {
         face('frame', 0, 5.61, 0.18, width, 1.91, 0.32)

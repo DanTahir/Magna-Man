@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { at, depth } from './levels.js'
+import { arcades } from './arcades.js'
 import { marketGlass } from './marketGlass.js'
 
 // Recessed shop windows and floors use textured panels. Silhouettes, awnings,
@@ -24,9 +25,13 @@ export function marketDistrict(scene, city, place, assets) {
     const shop = (width - 3.76) / 3
     const seed = (id * 5 + 2 * tier + 2) % 6
     // A lightproof liner covers the old lobby glass and tower mullions.
-    block('ledge', 0, 2.67, 0.007, width, 5.34, 0.12)
-    for (let n = 0; n < 3; n++) {
-      const u = (n + 0.5) * shop - edge
+    for (const [a, b] of m.shopSpans) block('ledge', (a + b) / 2, 2.67, 0.007, b - a, 5.34, 0.12)
+    const bays = m.gate
+      ? m.shopSpans
+      : Array.from({ length: 3 }, (_, i) => [i * shop - edge, (i + 1) * shop - edge])
+    for (const [n, [left, right]] of bays.entries()) {
+      const u = (left + right) * 0.5,
+        shop = right - left
       // The six street signs share four interiors. Avoid repeating one
       // window on the same block, even at the end of the atlas.
       const index = tier
@@ -69,7 +74,7 @@ export function marketDistrict(scene, city, place, assets) {
         block(metal, lift + s * 1.41, mid, 0.26, 0.19, gap, 0.41)
         block(accent, lift + s * 1.18, mid, 0.29, 0.073, gap, 0.09)
         block('frame', s * (edge - 0.3), mid, 0.13, 0.52, gap, 0.51)
-        for (let i = 1; i < 4; i++)
+        for (let i = m.gate ? 2 : 1; i < 4; i++)
           block('ledge', s * edge * 0.48, 5.16 + i * gap * 0.25, 0.124, edge - 0.27, 0.13, 0.45)
       }
       for (let i = 0; i < 10; i++)
@@ -84,6 +89,7 @@ export function marketDistrict(scene, city, place, assets) {
         )
     }
     if (!tier) {
+      if (m.gate) continue
       block('ledge', -1.88, 5.67, 0.516, 10.68, 1.42, 0.51)
       panel(m, -1.88, 5.67, 0.796, 10.45, 1.29, 1, 18)
       continue
@@ -105,14 +111,15 @@ export function marketDistrict(scene, city, place, assets) {
     panel(m, 0, -0.655, depth + 0.43, 10.45, 1.29, 1, 18 + tier)
     // Broken parapets leave clear exits on both sides and a central bridge.
     for (const s of [-1, 1]) {
-      const w = edge - 4.22
-      const u = s * (3.17 + w / 2)
+      const opening = m.connected ? 4 : 3.17
+      const w = edge - 1.05 - opening
+      const u = s * (opening + w / 2)
       block(metal, u, 0.395, depth - 0.19, w, 0.112, 0.18)
       block(metal, u, 0.863, depth - 0.19, w, 0.09, 0.132)
       block(accent, u, 0.804, depth - 0.19, w, 0.029, 0.143)
       for (let j = 0; j <= 4; j++) {
-        block('frame', s * (3.17 + (j * w) / 4), 0.425, depth - 0.19, 0.109, 0.85, 0.152)
-        block('ledge', s * (3.17 + (j * w) / 4), -1.11, depth / 2, 0.324, 0.39, depth)
+        block('frame', s * (opening + (j * w) / 4), 0.425, depth - 0.19, 0.109, 0.85, 0.152)
+        block('ledge', s * (opening + (j * w) / 4), -1.11, depth / 2, 0.324, 0.39, depth)
       }
       for (let j = 0; j < 3; j++) {
         const u = s * (3.6 + (j * (edge - 4.6)) / 2)
@@ -123,7 +130,7 @@ export function marketDistrict(scene, city, place, assets) {
   }
   for (const { a, tier, span } of city.crossings) {
     const m = city.markets[a * 3 + tier]
-    const color = tier === 1 ? 'cyan' : 'gold'
+    const color = tier === 1 ? 'cyan' : 'jade'
     panel(m, 0, 0.008, depth + span / 2, 5.6, span, 3, 0)
     object(m, 'ledge', 0, -0.376, depth + span / 2, 0, 5.6, 0.73, span)
     for (const s of [-1, 1]) {
@@ -149,10 +156,12 @@ export function marketDistrict(scene, city, place, assets) {
       object(m, 'ledge', 0, 0.12, 4.82, 0, 2.84, 0.14, 0.64)
     }
   }
+  const interior = arcades(scene, city, place, panel, assets)
   const update = build()
   const petals = blossom(scene, trees)
   return (t) => {
     update(t)
+    interior(t)
     petals(t)
   }
 }

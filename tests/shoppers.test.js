@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Frustum, Group, Matrix4, PerspectiveCamera } from 'three'
+import { solid } from '../src/motion.js'
 import { maxWalkers, shopperRoutes, shoppers } from '../src/shoppers.js'
 
 const market = (tier, angle = 0, width = 26) => ({ x: 26, z: -10, angle, width, tier, y: tier * 21 })
@@ -74,7 +75,46 @@ test('plaza walkers circle the central tree inside the vendor ring', () => {
   }
 })
 
-test('dense promenades reuse a bounded pool and cull the whole crowd at altitude', () => {
+test('corridor traffic uses opposite lanes and turns smoothly inside both ends', () => {
+  const routes = [
+    { x: 26, z: 7, dx: 0, dz: 1, length: 34, tier: 0, y: 0 },
+    { x: -82, z: 26, dx: 1, dz: 0, length: 94, tier: 1, y: 18 },
+    { x: 78, z: 46, dx: 0, dz: -1, length: 141, tier: 2, y: 38 },
+    { x: 34, z: -26, dx: -1, dz: 0, length: 41, tier: 1, y: 18 },
+  ]
+  const sectors = shopperRoutes({ routes }).slice(street.length)
+  assert.equal(sectors.length, routes.length)
+  for (const [i, { walkers }] of sectors.entries()) {
+    const { x, z, dx, dz, length, y } = routes[i]
+    assert.ok(Math.abs(walkers.length - length / 14) <= 0.5)
+    let handedness
+    for (const p of walkers) {
+      let start = false,
+        end = false
+      p.sample(0)
+      for (let t = 0.25; t < 2 * length + 8; t += 0.25) {
+        const previous = p.yaw
+        p.sample(t)
+        const u = (p.position.x - x) * dx + (p.position.z - z) * dz
+        const v = (p.position.z - z) * dx - (p.position.x - x) * dz
+        assert.equal(p.position.y, y)
+        assert.ok(Math.cos(previous - p.yaw) > 0.94)
+        assert.ok(u > 0.99 && u < length - 0.99 && Math.abs(v) <= 1.6)
+        start ||= u < 1.1
+        end ||= u > length - 1.1
+        if (u > 2.5 && u < length - 2.5) {
+          assert.ok(Math.abs(v) >= 1.4)
+          const heading = -Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz
+          handedness ??= Math.sign(v * heading)
+          assert.equal(Math.sign(v * heading), handedness)
+        }
+      }
+      assert.ok(start && end)
+    }
+  }
+})
+
+function preview(city) {
   const scene = new Group(),
     camera = new PerspectiveCamera(70, 2, 0.1, 500)
   const models = {
@@ -87,22 +127,36 @@ test('dense promenades reuse a bounded pool and cull the whole crowd at altitude
       return o
     },
   }
-  const tick = shoppers(scene, models, { markets: Array.from({ length: 18 }, () => market(1)) })
+  const tick = shoppers(scene, models, city)
   const shadows = {
     instanceMatrix: {},
     setMatrixAt(i, m) {
       assert.ok(i < maxWalkers && m.elements.every(Number.isFinite))
     },
   }
-  for (const y of [22, 200, 22]) {
-    camera.position.set(26, y, 15)
+  return (x, y, z) => {
+    camera.position.set(x, y, z)
     camera.updateMatrixWorld()
     const frustum = new Frustum().setFromProjectionMatrix(
       new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     )
     tick(camera, 10, frustum, shadows)
-    assert.equal(shadows.count, y === 22 ? maxWalkers : 0)
     assert.equal(scene.children.length, maxWalkers)
     assert.equal(scene.children.filter((a) => a.visible).length, shadows.count)
+    return shadows.count
   }
+}
+
+test('dense promenades reuse a bounded pool and cull the whole crowd at altitude', () => {
+  const count = preview({ markets: Array.from({ length: 18 }, () => market(1)) })
+  for (const y of [22, 200, 22]) assert.equal(count(26, y, 15), y === 22 ? maxWalkers : 0)
+})
+
+test('corridor openings reveal pedestrians while full tower walls occlude them', () => {
+  // Isolate the tunnel from the surrounding street population.
+  const routes = [{ x: 500, z: 500, dx: 0, dz: -1, length: 42, tier: 2, y: 38 }]
+  const towers = [solid(500, 40, 479, 32, 8, 46)]
+  const walls = [490, 510].map((x) => solid(x, 40, 479, 12, 8, 46))
+  assert.equal(preview({ routes, towers, walls })(500, 39, 504), 3)
+  assert.equal(preview({ routes, towers })(500, 39, 504), 0)
 })

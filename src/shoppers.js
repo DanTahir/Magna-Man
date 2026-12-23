@@ -16,14 +16,14 @@ const smooth = (p) => p * p * (3 - 2 * p)
 // The same path traces a rounded block (four sides) or a promenade with
 // semicircular ends (two sides). Distance is measured along the curve, so
 // both position and heading meet smoothly and the gait never resets at a turn.
-function circuit(spawn, rnd, sides, halfRun, radius, count, u = 0, v = 0) {
+function circuit(spawn, rnd, sides, halfRun, radius, count, { u = 0, v = 0, pairs = true } = {}) {
   const turn = (2 * Math.PI) / sides
   const length = 2 * halfRun + radius * turn
   const depth = (sides === 4 ? halfRun : 0) + radius
   const start = rnd() * length * sides
   const direction = start > (length * sides) / 2 ? -1 : 1
   const speed = 1.03 + rnd() * 0.61
-  const paired = rnd() < (sides === 2 ? 0.79 : 0.19)
+  const paired = pairs && rnd() < (sides === 2 ? 0.79 : 0.19)
   const spacing = (length * sides) / (paired ? count - 1 : count)
   for (let i = 0; i < count; i++) {
     // A companion follows a step behind. Pair members occasionally turn
@@ -82,18 +82,18 @@ function windowShop(spawn, rnd, midpoint, span, lane, paired) {
 export function shopperRoutes(city) {
   const rnd = rng(812)
   const routes = []
-  function route(x, z, y, angle, radius) {
+  function route(x, z, y, angle, radius, draw = rnd) {
     const s = Math.sin(angle),
       c = Math.cos(angle)
     const bounds = new T.Sphere(new T.Vector3(x, y + 0.94, z), radius)
     const walkers = []
     routes.push({ bounds, walkers })
     return (sample) => {
-      const coat = coats[Math.floor(rnd() * coats.length)]
-      const variant = Math.floor(rnd() * 6)
-      const kind = rnd() > 0.5 ? 'local' : 'courier'
-      const height = 0.937 + rnd() * 0.119
-      const phase = rnd() * 2 * Math.PI
+      const coat = coats[Math.floor(draw() * coats.length)]
+      const variant = Math.floor(draw() * 6)
+      const kind = draw() > 0.5 ? 'local' : 'courier'
+      const height = 0.937 + draw() * 0.119
+      const phase = draw() * 2 * Math.PI
       walkers.push({
         coat,
         variant,
@@ -132,15 +132,26 @@ export function shopperRoutes(city) {
       windowShop(spawn, rnd, center, 2.9 + rnd() * 2.1, lane, rnd() < 0.28)
     }
     // The wide sidewalk at the first lift has room for passing foot traffic.
-    if (!elevated && road >= 13) circuit(spawn, rnd, 2, width / 2 - 4.9, 0.51, 5, -0.9, 4.27)
+    if (!elevated && road >= 13) circuit(spawn, rnd, 2, width / 2 - 4.9, 0.51, 5, { u: -0.9, v: 4.27 })
     // Turn early at the right-hand end to leave the lift landing clear.
-    if (elevated) circuit(spawn, rnd, 2, width / 2 - 3.06, 0.55, 4 + Math.floor(rnd() * 3), -0.7, 4.04)
+    if (elevated)
+      circuit(spawn, rnd, 2, width / 2 - 3.06, 0.55, 4 + Math.floor(rnd() * 3), { u: -0.7, v: 4.04 })
   }
   for (const { x, z } of city?.plazas ?? []) {
     // Two paths around the central tree let people pass at different speeds.
     const spawn = route(x, z, 0, rnd() * Math.PI, 11)
     circuit(spawn, rnd, 4, 1.45, 5.5, 3)
     circuit(spawn, rnd, 4, 1.45, 7.4, 4)
+  }
+  // Keep the bridge and street populations stable when corridors change.
+  const passage = rng(1703)
+  for (const { x, z, dx, dz, length, y } of city?.routes ?? []) {
+    const half = length / 2
+    const spawn = route(x + dx * half, z + dz * half, y, Math.atan2(-dz, dx), half + 1, passage)
+    // A lane 1.5 m to either side leaves the center open for running.
+    // Space individuals evenly and finish each U-turn 1 m inside the ends.
+    const count = Math.max(2, Math.round(length / 14))
+    circuit(spawn, passage, 2, half - 2.5, 1.5, count, { pairs: false })
   }
   for (const { a, tier, box, span } of city?.crossings ?? []) {
     // Keep to one side on the bridge, then turn on the far promenade.
@@ -187,6 +198,7 @@ function pose(obj, p, t) {
 
 export function shoppers(scene, models, city) {
   const sectors = shopperRoutes(city)
+  const walls = city?.walls ?? city?.towers
   const visible = []
   const rigs = {}
   for (const kind of ['local', 'courier']) {
@@ -217,7 +229,7 @@ export function shoppers(scene, models, city) {
         // Avoid spending pool slots on people behind towers. Shrink each
         // occluder by a body radius to keep silhouettes at corners visible.
         direction.subVectors(sphere.center, camera.position)
-        if (city?.towers && ray(city.towers, camera.position, direction, 1, -sphere.radius)) continue
+        if (walls && ray(walls, camera.position, direction, 1, -sphere.radius)) continue
         visible.push(p)
       }
     }

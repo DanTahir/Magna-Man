@@ -37,7 +37,7 @@ function signs(scene, towers, random) {
   tex.colorSpace = T.SRGBColorSpace
   const geos = []
   for (const b of towers) {
-    if (b.marketSide !== undefined || random() > 0.34 || b.h < 25) continue
+    if (b.passages || b.marketSide !== undefined || random() > 0.34 || b.h < 25) continue
     const idx = Math.floor(random() * 8)
     const h = Math.min(26, b.h * 0.74),
       w = h / 5.6
@@ -91,10 +91,10 @@ export function environment(scene, city, assets) {
   scene.add(sky)
   const rnd = rng(74),
     geos = []
-  function block(x, y, z, w, h, d, type = 0, seed = rnd(), style = Math.floor(seed * 5)) {
+  function block(x, y, z, w, h, d, type = 0, seed = rnd(), style = Math.floor(seed * 5), top = y + h / 2) {
     const g = new T.BoxGeometry(w, h, d).translate(x, y, z)
     const data = []
-    for (let i = 0; i < 24; i++) data.push(seed, y + h / 2, type, style)
+    for (let i = 0; i < 24; i++) data.push(seed, top, type, style)
     g.setAttribute('data', new T.Float32BufferAttribute(data, 4))
     geos.push(g)
   }
@@ -105,7 +105,10 @@ export function environment(scene, city, assets) {
     if (!districts.has(key)) districts.set(key, Math.floor(rnd() * 5))
     b.style = districts.get(key)
     b.shopSeed = rnd()
-    block(x, y, z, w, h, d, 0, b.shopSeed, b.style)
+    // Use exactly the same structural pieces as collision, with a continuous
+    // window grid and a single roofline across all floors and piers.
+    for (const part of b.parts ?? [b])
+      block(part.x, part.y, part.z, part.w, part.h, part.d, 0, b.shopSeed, b.style, b.hi[1])
   }
   for (const b of city.decks) {
     block(b.x, b.y, b.z, b.w, b.h, b.d, 2)
@@ -176,6 +179,23 @@ export function environment(scene, city, assets) {
         closest = d
         spill.position.set(x, m.y + 2.67, z)
         spill.color.setHex(spillColor[m.tier])
+      }
+    }
+    // Pick up the nearest arcade's overhead lighting as we leave the balcony.
+    for (const p of city.passages) {
+      const dy = camera.position.y - p.y - 4.6
+      if (Math.abs(dy) > 5) continue
+      const dx = camera.position.x - p.x,
+        dz = camera.position.z - p.z
+      const v = dx * p.dx + dz * p.dz,
+        u = dx * p.dz - dz * p.dx
+      const excess = Math.max(0, Math.abs(v) - p.length * 0.5)
+      const d = u * u * 0.26 + dy * dy + excess * excess
+      if (d < closest) {
+        closest = d
+        const along = T.MathUtils.clamp(v, 1 - p.length * 0.5, p.length * 0.5 - 1)
+        spill.position.set(p.x + p.dx * along, p.y + 5.7, p.z + p.dz * along)
+        spill.color.setHex(spillColor[p.tier])
       }
     }
     spill.intensity = menu ? 0 : 8.3 * (1 - T.MathUtils.smoothstep(closest, 11, 107))

@@ -10,11 +10,15 @@ Magna-Man can shape iron through touch. His wrist dispensers feed an unlimited s
 
 ## Two ways to play
 
-The **Blender Version** opens by default. Choose **Sculta Version** at the bottom right of the title screen to play the original 0.2 release. You can switch back in the same place. Changing editions reloads the game and starts a fresh run. The offline HTML includes both editions in one 50.2 MB file.
+The **Blender Version** opens by default. Choose **Sculta Version** at the bottom right of the title screen to play the original 0.2 release. You can switch back in the same place. Changing editions reloads the game and starts a fresh run. The offline HTML includes both editions in one 51.6 MB file.
 
-## Explore New Meridian in 0.4
+## Explore New Meridian in 0.5
 
-Start beside the express lift on the upper promenade. Press **1**, **2** or **3** to change floors when the lift directory is visible. Walk past the storefronts, cross a footbridge, or swing to another block. To find the lift again, look for the light strips and numbered doors at one end of each shopping row.
+At the starting lift, press **F** to face the passage entrance. Hold **W** to run through the tower, across a bridge and into the next building. Hold **right mouse** as you run to swing from the ceiling. Turn around at the far end and follow the green floor lights back through the city. The longest route runs 322 m through six towers.
+
+![A Canopy Gardens skybridge leading into a tower](docs/skywalk.png)
+
+Press **1**, **2** or **3** beside a numbered lift to change floors. Where a route cuts through the building, **F** takes you from the lift to the entrance on that floor. You can also walk straight in from the street or a bridge.
 
 | Key | Floor | Along the promenade |
 | --- | --- | --- |
@@ -22,13 +26,13 @@ Start beside the express lift on the upper promenade. Press **1**, **2** or **3*
 | 2 | Circuit Walk · 18 m | Arcade cabinets, drone labs, record shops, techwear |
 | 3 | Canopy Gardens · 38 m | Cherry trees, flower shops, bookshops and tea rooms |
 
-![The three shopping levels viewed from across the avenue](docs/tiers.png)
+![Inside a pedestrian passage with shops and the bridge ahead](docs/passage.png)
 
-There are 37 shopping blocks, 13 new pedestrian bridges and three vendor plazas. Shoppers pause at displays, walk together and cross between buildings. You can explore the outdoor markets and balconies. Store interiors are window displays, with no purchasing or indoor exploration.
+Nine elevated routes connect shopping decks, including a four-way junction above a vendor plaza on Circuit Walk. Across all three levels, 26 passages cut through 19 towers. Shoppers walk between buildings and stop at the displays. The passages are open for exploration. Individual store interiors are window displays.
 
 Look for the golden rings, violet spiral towers, sweeping fins and stepped spires as you travel. The open center of each gold ring is wide enough to fly through.
 
-[Lantern Row](docs/street.png) · [Canopy Gardens](docs/canopy.png)
+[Swinging between towers](docs/bridge.png) · [All three levels](docs/tiers.png) · [Lantern Row](docs/street.png) · [Canopy Gardens](docs/canopy.png)
 
 ![Shoppers on Circuit Walk](docs/circuit.png)
 
@@ -53,6 +57,7 @@ From your starting position, look down the avenue and hold **W** and **right mou
 | Shift | Dive in the air |
 | Left mouse, held | Fire iron dust |
 | E | Form the magnetic sword and slash |
+| F | Go from a lift to the passage entrance on the same floor when available |
 | 1 / 2 / 3 | Select a floor beside an express lift in the Blender Version |
 | Escape or P | Pause and view controls |
 
@@ -79,6 +84,7 @@ blender -b --factory-startup --python-exit-code 1 -P art/blender/fleet.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/meridian.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/landmarks.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/market.py
+blender -b --factory-startup --python-exit-code 1 -P art/blender/arcades.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/people.py -- /path/to/human_base_meshes_bundle.blend
 ```
 
@@ -89,13 +95,14 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 ## Rendering and simulation
 
 - [Actors](src/actors.js) poses the character rigs according to their motion. The hero follows the direction of travel while swinging, even when the camera turns or his free arm fires.
-- [Market layouts](src/levels.js) define the walkable decks, stalls, lift destinations and crossings. [Shoppers](src/shoppers.js) reuse 48 animated rigs for more than 1,100 simulated pedestrians. [Market glass](src/marketGlass.js) projects shop displays and their reflections onto the upper decks.
+- [Skyways](src/skyways.js) split towers into real wall, floor and ceiling sections for collision, tether attachment, visibility and rendering. [Arcades](src/arcades.js) add the Blender gates, ribs and shop bays. [Passage surfaces](src/passageSurfaces.js) render the lit floor and ceiling panels in one draw.
+- [Market layouts](src/levels.js) define the walkable decks, stalls, lift destinations and crossings. [Shoppers](src/shoppers.js) reuse 48 animated rigs for more than 1,300 simulated pedestrians. [Market glass](src/marketGlass.js) projects shop displays and their reflections onto the upper decks.
 - [District](src/district.js) batches repeated pieces of architecture. [Street](src/street.js) varies vehicle and pedestrian detail with distance. [Skyline](src/skyline.js) and [shops](src/shops.js) shade the windows and interiors. [Film](src/film.js) adds ambient occlusion, bloom and tone mapping. The renderer adjusts resolution during sustained slow frames.
 - [Motion](src/motion.js) runs a 120 Hz simulation with gravity, unilateral rope tension, steering, reeling, and surface checks. A blocked or out-of-range shot cannot create an aerial anchor.
 - [Combat](src/fight.js) handles enemies, line of sight, damage, knockback, and the encounter states.
 
 ## Check a change
 
-- `npm test` checks the models, pedestrian routes, lift arrivals, bridge clearances, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat and mission reset.
+- `npm test` checks the models, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat and mission reset.
 - `npm run test:browser` uses Playwright with Microsoft Edge by default. Set `BROWSER_CHANNEL` to another installed Chromium channel if needed. Build first to test both editions offline with networking disabled. Pass `npm run test:browser -- --live` to check the published site. Screenshots go to `test-output/`.
 - `npm run test:traversal` uses the production build. It measures frame intervals, minimum render width, top speed and tether state over a nine-second swing at 1920 × 1080. Run `npm run build` first.

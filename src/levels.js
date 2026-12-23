@@ -1,3 +1,4 @@
+import { skyways } from './skyways.js'
 import { solid } from './motion.js'
 
 // Shops, pedestrians, lift stops and physical landing surfaces use the same local
@@ -27,6 +28,13 @@ export function locate(markets, p) {
   }
   return null
 }
+// An optional same-floor lift exit lines up with the through route.
+export function entrance(m) {
+  if (!m.gate) return null
+  const [x, z] = at(m, 0, m.tier ? depth - 0.22 : 3.32)
+  return { x, z, y: m.y + 1, yaw: -m.angle, passage: true }
+}
+
 export function stop(m, tier) {
   const [x, z] = at(m, m.lift, 3.32)
   return { x, z, y: levels[tier].y + 1, yaw: -m.angle - Math.PI / 2 }
@@ -44,6 +52,7 @@ export function commerce(towers, boxes, plazas) {
       s = Math.round(Math.sin(angle))
     const width = s ? b.d : b.w
     b.marketSide = side
+    b.marketId = markets.length / levels.length
     const front = {
       x: x + (s * b.w) / 2,
       z: z + (c * b.d) / 2,
@@ -52,12 +61,11 @@ export function commerce(towers, boxes, plazas) {
       s,
       c,
       lift: width / 2 - 1.88,
-      id: markets.length / 3,
+      id: b.marketId,
     }
     for (const [tier, { y }] of levels.entries()) {
       const m = { ...front, y, tier }
-      // The awning is solid but never an anchor for a tether.
-      boxes.push(footprint(m, -1.88, 0.75, y + 4.74, width - 3.76, 1.5, 0.54))
+
       if (tier) {
         m.deck = footprint(m, 0, depth / 2, y - 0.54, width, depth, 1.08)
         boxes.push(m.deck)
@@ -103,6 +111,26 @@ export function commerce(towers, boxes, plazas) {
   stack(286, -234, 3)
   stack(-286, 78, 1)
   stack(-78, 286, 2)
+  stack(-130, 26, 1)
+  stack(182, -26, 3)
+  stack(78, 26, 0)
+  stack(234, 234, 2)
+  stack(-26, 130, 0)
+  stack(-26, 286, 2)
+  stack(182, 182, 3)
+  const network = skyways(towers, boxes, markets, crossings, levels, depth)
+  for (const m of markets) {
+    // Don't leave invisible glass or awnings across an arcade.
+    const edge = m.width / 2
+    const spans = m.gate
+      ? [
+          [-edge, -7],
+          [7, edge - 3.76],
+        ]
+      : [[-edge, edge - 3.76]]
+    m.shopSpans = spans
+    for (const [a, b] of spans) boxes.push(footprint(m, (a + b) / 2, 0.75, m.y + 4.74, b - a, 1.5, 0.54))
+  }
   const props = []
   function prop(m, name, u, v, w, d, h, turn = 0, k = 1) {
     const [x, z] = at(m, u, v)
@@ -143,5 +171,5 @@ export function commerce(towers, boxes, plazas) {
       for (const s of [-1, 1]) stand(m, s * 5, 13.36, (i + j + Number(s > 0)) % 3)
     }
   }
-  return { markets, crossings, props }
+  return { markets, crossings, props, ...network }
 }

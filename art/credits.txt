@@ -1,4 +1,4 @@
-Magna-Man 0.4 art credits
+Magna-Man 0.5 art credits
 
 Blender Studio and community contributors, Human Base Meshes 1.4.1 (CC0).
 Adapted for the pedestrian heads and hands in models/people.glb.

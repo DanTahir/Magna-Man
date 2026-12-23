@@ -18,14 +18,22 @@ export function atmosphere(world, city) {
   }
   drops.setAttribute('position', new T.Float32BufferAttribute(coords, 3))
   drops.setAttribute('tip', new T.Float32BufferAttribute(edge, 1))
+  // Mask rain against each pierced footprint in world space so droplets
+  // stay visible beyond the far exit, even while the camera is sheltered.
+  const towers = city.towers.filter((b) => b.passages)
+  const roofs = towers.map((b) => new T.Vector4(b.x, b.z, b.w * 0.5, b.d * 0.5))
+  const heights = towers.map((b) => b.hi[1])
   const rain = new T.LineSegments(
     drops,
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
-      uniforms: { time },
+      uniforms: { time, roofs: { value: roofs }, heights: { value: heights } },
+      defines: { ROOFS: roofs.length },
       vertexShader: `
+      uniform vec4 roofs[ROOFS];
+      uniform float heights[ROOFS];
       attribute float tip;
       uniform float time;
       varying float light;
@@ -33,7 +41,12 @@ export function atmosphere(world, city) {
         vec3 wind=vec3(1.45,-12.-position.x*.115,.31);
         vec3 p=mod(position+time*wind-cameraPosition+17.5,35.)-17.5;
         light=(.11-.065*tip)*(1.-smoothstep(8.,17.,length(p)))*smoothstep(.6,2.2,length(p));
-        gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+p+wind*.011*tip,1.);
+        vec3 world=cameraPosition+p+wind*.011*tip;
+        for(int i=0;i<ROOFS;++i){
+          vec2 edge=abs(world.xz-roofs[i].xy)-roofs[i].zw;
+          if(world.y<heights[i])light*=smoothstep(-.4,.16,max(edge.x,edge.y));
+        }
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,
       fragmentShader: 'varying float light;void main(){gl_FragColor=vec4(.36,.54,.81,light);}',
     })

@@ -132,6 +132,48 @@ try {
     await page.click('#title')
     console.log(label, 'three lift destinations and walking out of lift range passed')
   }
+  async function visitPassage(label, swing = false) {
+    await page.click('#start')
+    if (swing) {
+      await page.waitForSelector('#lift:visible')
+      await page.keyboard.press('2')
+      await page.waitForFunction(
+        () =>
+          document.querySelector('#lift .current')?.textContent.includes('Circuit Walk') &&
+          document.querySelector('#liftFade').hidden
+      )
+    }
+    await page.waitForSelector('#passageExit:visible')
+    await page.keyboard.press('f')
+    await page.waitForFunction(
+      () => document.querySelector('#liftFade').hidden && document.querySelector('#lift').hidden,
+      null,
+      { timeout: 4000 }
+    )
+    await frames(6)
+    await page.screenshot({ path: 'test-output/' + label + '-entrance.png' })
+    await page.keyboard.down('w')
+    if (swing) {
+      await page.mouse.down({ button: 'right' })
+      await page.waitForFunction(() => document.querySelector('#line').textContent === 'LINKED')
+    }
+    for (const [step, loc] of ['PASSAGE', 'BRIDGE', 'PASSAGE'].entries()) {
+      await page.waitForFunction(
+        (name) => document.querySelector('.objective small').textContent.includes(name),
+        loc,
+        { timeout: 7000 }
+      )
+      await frames(swing ? 6 : 15)
+      await page.screenshot({ path: 'test-output/' + label + '-passage-' + step + '.png' })
+    }
+    if (swing) await page.mouse.up({ button: 'right' })
+    await page.keyboard.up('w')
+    await page.keyboard.press('p')
+    await page.click('#title')
+    console.log(label, 'travelled through a tower, across the intervening bridge and into the next tower')
+  }
+  await visitPassage(live ? 'pages' : 'local')
+  await visitPassage(live ? 'pages-swing' : 'local-swing', true)
   await visitMarkets(live ? 'pages' : 'local')
   async function toggleVersions(label) {
     await page.click('#editions [href*="sculta"]')
@@ -163,6 +205,7 @@ try {
     await page.waitForSelector('#start:enabled', { timeout: 20000 })
     await toggleVersions('offline')
     await visitMarkets('offline')
+    await visitPassage('offline')
     await page.click('#start')
     await page.keyboard.down('d')
     await page.waitForFunction(() => Number(document.getElementById('hp').textContent) < 100, null, {

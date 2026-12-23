@@ -118,7 +118,7 @@ export function game(world, camera, city, models, audio, end) {
   const fight = combat(scene, models, city.boxes, fx, audio.sound, notify)
   let a, elapsed, acc, notice, done, zoom, bank
   const keys = {}
-  const lift = lifts(city.markets, audio)
+  const lift = lifts(city, audio)
   function notify(text) {
     $('notice').textContent = text
     notice = 2.2

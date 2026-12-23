@@ -212,6 +212,7 @@ async function boot() {
     }
     if (state !== 'play') return
     if (/^(Digit|Numpad)[123]$/.test(e.code)) play.selectFloor(Number(e.code.at(-1)) - 1)
+    if (e.code === 'KeyF') play.selectFloor('passage')
     pressed.add(e.code)
     movement()
     if (e.code === 'Space') {

@@ -33,6 +33,11 @@ export function layout() {
       }
       if ((i === 0 || i === -1) && j < 0) h = [0, 56, 74, 44, 81, 62, 90][-j] - (i === -1 ? 14 : 0)
       if ((i === -5 || i === -4) && j === 4) h = 52
+      if (i === 1 && j === 0) h = 67
+      if (i === 2 && j === 0) h = 59
+      if (i === -2 && j === -2) h = 55
+      if (i === 4 && j === 3) h = 53
+      if (i === 3 && j === 3) h = 54
       if (i === 1 && j === -2) h = 137
       if (i === -2 && j === -3) h = 121
       if (i === 1 && j === -4) h = 152
@@ -43,8 +48,9 @@ export function layout() {
       // Hollow plazas and a cluster of stepped roofs around the central avenue.
       if (plazas.some((p) => p.x === x && p.z === z)) continue
       if (h > 88 && random() < 0.6) {
-        add(x, z, w, d, 46)
-        add(x, z, w - 6, d - 6, h - 46, 46)
+        const base = x === -78 || x === 234 ? 52 : 46
+        add(x, z, w, d, base)
+        add(x, z, w - 6, d - 6, h - base, base)
       } else add(x, z, w, d, h)
     }
   for (const [x, z, h, flip] of [

@@ -98,3 +98,8 @@ test('the market kit contains whole storefronts, freestanding stalls and a flowe
   const { size } = model('market')
   for (const name of ['Shop0', 'Shop1', 'Shop2', 'Stand0', 'Stand1', 'Stand2', 'Sakura']) size(name)
 })
+
+test('each passage has its own Blender gate and structural rib', () => {
+  const { size } = model('arcades')
+  for (const tier of [0, 1, 2]) for (const name of ['Gate', 'Rib']) size(name + tier)
+})

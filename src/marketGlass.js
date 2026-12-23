@@ -15,7 +15,8 @@ export function marketGlass(scene, assets) {
     const data = [],
       axis = []
     for (let i = 0; i < 4; i++) {
-      data.push(kind, m.tier, index, w)
+      // Reserve the second set of six floor indices for split shopfronts.
+      data.push(kind === 2 && m.connected ? 2.25 : kind, m.tier, kind === 2 && m.gate ? index + 6 : index, w)
       axis.push(Math.cos(yaw), -Math.sin(yaw))
     }
     g.setAttribute('data', new T.Float32BufferAttribute(data, 4))
@@ -105,10 +106,14 @@ export function marketGlass(scene, assets) {
               vec2 slope=(vec2(du,-dir.y)+bump*.19)/max(.025,-dv);
               float u=tex.x*W+v*slope.x;
               float h=v*slope.y;
-              float window=(W-3.76)/3.;
-              float id=mod(n+floor(u/window),6.);
+              bool gate=n>5.5;
+              float right=step(W*.5,u);
+              float start=gate?right*(W*.5+7.):0.;
+              float window=gate?W*.5-7.-right*3.76:(W-3.76)/3.;
+              float id=mod(n+(gate?right:floor(u/window)),6.);
               float lit=step(0.,u)*step(u,W-3.76)*step(0.,-dv)*smoothstep(.09,.46,h)*(1.-smoothstep(3.88,5.,h));
-              vec2 uv=vec2(fract(u/window),(h-.2)/3.07);
+              if(gate)lit*=step(7.,abs(u-W*.5));
+              vec2 uv=vec2(fract((u-start)/window),(h-.2)/3.07);
               vec3 image=display(level,id,uv,2.5);
               if(h>3.3)image=signAt(id+level*6.,vec2(uv.x,(h-3.3)/1.21),2.8);
               col+=image*lit*(.105+.43*sheen*sheen);
@@ -131,6 +136,15 @@ export function marketGlass(scene, assets) {
                 col+=tint*.022*exp(-abs(stalls-1.)*.9);
                 col+=vec3(.15,.11,.082)*joint(r*.44,.005);
               }
+            }
+            if(kind>2.1 && kind<3.5) {
+              float x=(tex.x-.5)*W;
+              float guide=abs(abs(x)-2.48);
+              float a=clamp(.55*fwidth(x),.001,.19);
+              float activeLane=kind<2.5 && n<5.5?smoothstep(.65,.94,1.-tex.y):1.;
+              col=mix(col,vec3(.014,.028,.04),activeLane*(1.-smoothstep(.151-a,.151+a,guide)));
+              float pulse=pow(max(0.,cos(sign(x)*dot(p,vec2(-along.y,along.x))*.837+time*2.6)),8.);
+              col+=tint*activeLane*(.083*exp(-guide*1.48)+(1.17+1.88*pulse)*(1.-smoothstep(.044-a,.044+a,guide)));
             }
             col+=vec3(.05,.098,.16)*sheen*sheen;
           }

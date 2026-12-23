@@ -32,7 +32,7 @@ export async function district() {
   const [kits, panorama, ad, stores, circuit, canopy, concrete, concreteNormal, asphalt, asphaltNormal] =
     await Promise.all([
       Promise.all(
-        ['meridian', 'landmarks', 'market'].map((name) =>
+        ['meridian', 'landmarks', 'market', 'arcades'].map((name) =>
           new GLTFLoader().loadAsync(base + 'models/' + name + '.glb')
         )
       ),

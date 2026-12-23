@@ -1,8 +1,9 @@
-import { levels, locate, stop } from './levels.js'
+import { levels, locate, stop, entrance } from './levels.js'
+import { promenade } from './skyways.js'
 
 // The lift is a local, door-to-door transfer, only available while standing
 // beside a real landing. Level numbers are intentionally inert in free flight.
-export function lifts(markets, audio) {
+export function lifts(city, audio) {
   const hud = document.getElementById('hud')
   const panel = document.createElement('div')
   panel.id = 'lift'
@@ -14,6 +15,10 @@ export function lifts(markets, audio) {
           '<span style="--tone:' + tint + '"><kbd>' + (i + 1) + '</kbd>' + name + '</span>'
       )
       .join('')
+  const gate = document.createElement('span')
+  gate.id = 'passageExit'
+  gate.innerHTML = '<kbd>F</kbd>Passage entrance'
+  panel.append(gate)
   const veil = document.createElement('div')
   veil.id = 'liftFade'
   hud.append(veil, panel)
@@ -30,12 +35,14 @@ export function lifts(markets, audio) {
   }
   reset()
   function landing(a) {
-    return a.ground && !a.rope ? locate(markets, a.p) : null
+    return a.ground && !a.rope ? locate(city.markets, a.p) : null
   }
   function request(a, tier) {
     const here = landing(a)
-    if (trip || !here?.lift || !levels[tier] || here.m.tier === tier) return
-    trip = { dest: stop(here.m, tier), age: 0, moved: false }
+    if (trip || !here?.lift || here.m.tier === tier) return
+    const dest = tier === 'passage' ? entrance(here.m) : levels[tier] && stop(here.m, tier)
+    if (!dest) return
+    trip = { dest, age: 0, moved: false }
     audio.sound('click')
     veil.hidden = false
     veil.style.opacity = 0
@@ -50,8 +57,8 @@ export function lifts(markets, audio) {
       a.v.set(0, 0, 0)
       a.hit = a.land = a.fire = a.blade = 0
       a.wall = null
-      keys.yaw = yaw + 0.142
-      keys.pitch = -0.095
+      keys.yaw = yaw + (trip.dest.passage ? 0 : 0.142)
+      keys.pitch = trip.dest.passage ? 0.08 : -0.095
       keys.jump = false
       hero.userData.heading = -keys.yaw
       trip.moved = true
@@ -66,12 +73,16 @@ export function lifts(markets, audio) {
   function update(a) {
     const here = landing(a)
     panel.hidden = !here?.lift
-    const tier = here?.m.tier
-    if (last === tier) return
-    last = tier
-    title.textContent = here
-      ? levels[tier].name.toUpperCase() + '  /  ' + levels[tier].y + ' M'
-      : 'NEW MERIDIAN'
+    gate.hidden = !here?.m.gate
+    const path = here ? null : promenade(city, a.p)
+    const tier = here?.m.tier ?? path?.tier
+    const text =
+      tier === undefined
+        ? 'NEW MERIDIAN'
+        : levels[tier].name.toUpperCase() + '  /  ' + (path?.label ?? levels[tier].y + ' M')
+    if (last === text) return
+    last = text
+    title.textContent = text
     panel.querySelectorAll('span').forEach((label, i) => label.classList.toggle('current', i === tier))
   }
   return { request, travel, reset, update }

@@ -224,6 +224,10 @@
   align-items: center;
   margin: 7px 0 2px;
 }
+#passageExit {
+  border-top: 1px solid #aaddff30;
+  padding-top: 8px;
+}
 #lift kbd {
   padding: 1px 6px;
 }

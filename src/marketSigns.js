@@ -22,7 +22,7 @@ const names = [
   ['CHAPTER', 'BOOKS', '#b3faff'],
   ['TSUKI', 'COFFEE', '#ffe7b5'],
 ]
-export const rowCount = 24
+export const rowCount = 27
 
 export function signs() {
   const a = document.createElement('canvas')
@@ -115,6 +115,32 @@ export function signs() {
       }
       ctx.restore()
     }
+  }
+  // Gate headers read across the street and from the opposite end of a tunnel.
+  for (const [i, { tint, name }] of levels.entries()) {
+    ctx.save()
+    ctx.translate(0, (24 + i) * 128)
+    ctx.fillStyle = '#04121a'
+    stripe(0, 0, 1024, 128)
+    ctx.fillStyle = tint
+    ctx.textAlign = 'center'
+    ctx.letterSpacing = '5px'
+    label(name.toUpperCase(), 512, 67, 'bold 73px Arial', 635)
+    for (const side of [-1, 1]) {
+      ctx.save()
+      ctx.translate(512 + side * 400, 62)
+      ctx.strokeStyle = tint
+      ctx.lineWidth = 13
+      for (const d of [-25, 18]) {
+        ctx.beginPath()
+        ctx.moveTo(-48, d + 20)
+        ctx.lineTo(0, d - 13)
+        ctx.lineTo(48, d + 20)
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+    ctx.restore()
   }
   const tex = new T.CanvasTexture(a)
   tex.colorSpace = T.SRGBColorSpace

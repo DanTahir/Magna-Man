@@ -61,6 +61,29 @@ export function anchor(boxes, p, yaw, pitch, hand = 1) {
     const hit = ray(boxes, p, aim, REACH)
     if (hit?.box.attach && hit.dist > 7 && hit.point.y > p.y + 5) return hit
   }
+  // In a low passage, pick an overhead contact further along the lane.
+  // The normal city aim would catch the lintel, often just above the player.
+  // Honour high manual aim first, and require an unobstructed physical hit.
+  for (const roof of boxes) {
+    const tunnel = roof.passage
+    if (!tunnel || p.y < tunnel.y || roof.lo[1] - p.y <= 5) continue
+    const along = f.x * tunnel.dx + f.z * tunnel.dz
+    if (Math.abs(along) < 0.925) continue
+    const x = p.x - tunnel.x,
+      z = p.z - tunnel.z
+    if (Math.abs(x * tunnel.dz - z * tunnel.dx) > 4.8) continue
+    const center = -(x * tunnel.dx + z * tunnel.dz) / along
+    const half = (tunnel.length * 0.5) / Math.abs(along)
+    const reach = Math.min(21, center + half - 1)
+    if (reach < 9 || reach < center - half + 1) continue
+    const dir = f
+      .clone()
+      .multiplyScalar(reach)
+      .setY(roof.lo[1] - p.y)
+      .normalize()
+    const hit = ray(boxes, p, dir, REACH)
+    if (hit?.box === roof) return { ...hit, overhead: true }
+  }
   const candidates = []
   const target = p
     .clone()
@@ -260,6 +283,7 @@ export function advance(a, keys, boxes, dt, event = () => {}) {
       d = offset.length()
     const blocked = ray(boxes, p, offset.clone().normalize(), d - 0.08)
     if (
+      (line.overhead && offset.dot(f) < 4.5) ||
       blocked ||
       d < 4 ||
       line.age > 2.25 ||
