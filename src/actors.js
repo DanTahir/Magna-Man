@@ -22,19 +22,23 @@ export function poseTitle(hero, t) {
 export function poseHero(hero, a, keys, t, dt) {
   const j = hero.j
   const speed = Math.hypot(a.v.x, a.v.z)
+  const line = a.rope || a.zip?.line
+  const skim = a.wall && a.wallRun === 'side'
   // Keep the world heading separate from Euler decomposition of the flight pose.
   // Local forward is -Z. At a vertical apex retain the last horizontal bearing.
-  const flight = a.rope || (!a.ground && !a.wall)
+  const flight = line || (!a.ground && !a.wall)
   const previous = hero.userData.heading ?? -keys.yaw
   const velocityYaw = Math.atan2(-a.v.x, -a.v.z)
   let heading
   if (flight) heading = speed > 0.05 ? velocityYaw : previous
   else {
-    const target = a.wall
-      ? Math.atan2(a.wall.x, a.wall.z)
-      : !a.fire && !a.blade && speed > 2
-        ? velocityYaw
-        : -keys.yaw
+    const target = skim
+      ? velocityYaw
+      : a.wall
+        ? Math.atan2(a.wall.x, a.wall.z)
+        : !a.fire && !a.blade && speed > 2
+          ? velocityYaw
+          : -keys.yaw
     const delta = Math.atan2(Math.sin(target - previous), Math.cos(target - previous))
     heading = previous + delta * (1 - Math.exp(-dt * 19))
   }
@@ -44,28 +48,44 @@ export function poseHero(hero, a, keys, t, dt) {
   const phase = (hero.userData.phase = (hero.userData.phase || 0) + dt * (6 + 8 * amount))
   const stride = Math.sin(phase) * amount
   const breath = Math.sin(t * 2.45) * (1 - amount)
-  const pull = a.rope ? Math.sin(clamp(a.rope.age * 6, 0, 1) * Math.PI) : 0
+  const pull = line ? Math.sin(clamp(line.age * 6, 0, 1) * Math.PI) : 0
   const crouch = a.ground ? (1 - amount) * 0.12 + a.land * 0.48 : 0
   hero.position.copy(a.p)
-  const tilt =
-    a.wall && !a.rope
-      ? -0.19
-      : a.ground
-        ? (-0.14 * speed) / 14
-        : a.rope
-          ? clamp(a.v.y / 49, -0.52, 0.51)
-          : keys.dive
-            ? -1.25
-            : -0.31
-  const bank = a.rope ? -a.hand * (0.19 + 0.08 * pull) : running ? 0.034 * stride : 0
+  const tilt = a.slam
+    ? 0.42
+    : a.zip
+      ? -1.12
+      : a.dash > 0.24
+        ? -0.62
+        : a.wall && !a.rope
+          ? skim
+            ? -0.3
+            : -0.19
+          : a.ground
+            ? (-0.14 * speed) / 14
+            : a.rope
+              ? clamp(a.v.y / 49, -0.52, 0.51)
+              : keys.dive
+                ? -1.25
+                : -0.31
+  const bank = skim
+    ? 0.62 * Math.sign(a.wall.x * -a.v.z + a.wall.z * a.v.x || 1) * -1
+    : a.rope
+      ? -a.hand * (0.19 + 0.08 * pull)
+      : running
+        ? 0.034 * stride
+        : 0
   const lean = T.MathUtils.damp(hero.userData.bank || 0, bank, 11, dt)
   hero.userData.bank = lean
-  hero.rotation.set(tilt, heading, lean, 'YXZ')
+  // Launches roll into a somersault, and the third cut turns full circle.
+  const somersault = a.flip > 0 ? -Math.PI * 2 * (1 - (a.flip / 0.66) ** 1.35) : 0
+  const pirouette = a.blade > 0 && a.swing === 2 ? Math.PI * 2 * (1 - a.blade / 0.4) : 0
+  hero.rotation.set(tilt + somersault, heading + pirouette, lean, 'YXZ')
   hero.position.add(new V(0, -0.98, 0).applyQuaternion(hero.quaternion))
   hero.position.y += (running ? 0.055 * Math.abs(stride) : 0) - a.land * 0.15
   const smooth = (x, to) => T.MathUtils.damp(x, to, 15, dt)
   const twist = a.blade
-    ? Math.sin(14 * a.blade) * 0.52
+    ? Math.sin(14 * a.blade) * (a.swing === 1 ? -0.7 : 0.62)
     : a.rope
       ? a.hand * (0.25 + 0.2 * pull)
       : -stride * 0.23
@@ -87,20 +107,28 @@ export function poseHero(hero, a, keys, t, dt) {
     const l = s === 1 ? 'R' : 'L',
       arm = j['arm' + l],
       fore = j['fore' + l]
-    const attached = a.rope && a.hand === s
-    const aim = a.fire && s === (a.rope ? a.hand * -1 : 1)
+    const attached = line && a.hand === s
+    const aim = a.fire && s === (a.rope ? a.hand * -1 : (a.arm ?? 1))
     const attack = a.blade && s === 1
     const q = new T.Quaternion()
     if (attached || aim) {
       const dst = attached
-        ? a.rope.point.clone().sub(arm.getWorldPosition(new V())).normalize()
+        ? line.point.clone().sub(arm.getWorldPosition(new V())).normalize()
         : forward(keys.yaw).multiplyScalar(Math.cos(keys.pitch)).setY(Math.sin(keys.pitch))
       q.setFromUnitVectors(
         down,
         dst.applyQuaternion(arm.parent.getWorldQuaternion(new T.Quaternion()).invert())
       )
     } else if (attack) {
-      q.setFromEuler(new T.Euler(1, -1.45 + a.blade * 8, 0.28, 'YXZ'))
+      const u = 1 - a.blade / (a.swing === 2 ? 0.4 : 0.3)
+      // Forehand, backhand, then a level cut carried round by the spin.
+      if (a.swing === 1) q.setFromEuler(new T.Euler(1.35 - 0.3 * u, 1.5 - 3 * u, -0.2, 'YXZ'))
+      else if (a.swing === 2) q.setFromEuler(new T.Euler(1.5, -0.5, 0.35, 'YXZ'))
+      else q.setFromEuler(new T.Euler(2.2 - 1.7 * u, -1.25 + 2.3 * u, 0.28, 'YXZ'))
+    } else if (a.slam) {
+      q.setFromEuler(new T.Euler(s === 1 ? 2.75 : -0.5, 0, s * 0.42))
+    } else if (a.flip > 0.08) {
+      q.setFromEuler(new T.Euler(0.9, 0, s * 0.5))
     } else {
       q.setFromEuler(
         new T.Euler(
@@ -132,9 +160,11 @@ export function poseHero(hero, a, keys, t, dt) {
         ? 0.14 + crouch + s * stride * 0.91 + s * 0.135 * (1 - amount)
         : keys.dive
           ? 0.05
-          : s === a.hand
-            ? 1.05 + 0.23 * pull + 0.13 * Math.sin(t * 3)
-            : -0.21 + 0.1 * Math.cos(t * 3),
+          : a.flip > 0.08 || a.slam
+            ? 1.55
+            : s === a.hand
+              ? 1.05 + 0.23 * pull + 0.13 * Math.sin(t * 3)
+              : -0.21 + 0.1 * Math.cos(t * 3),
       blend
     )
     shin.rotation.x = T.MathUtils.lerp(
@@ -143,9 +173,11 @@ export function poseHero(hero, a, keys, t, dt) {
         ? -0.26 - crouch * 0.68 - Math.max(0, Math.cos(phase) * s) * amount * 1.38
         : keys.dive
           ? -0.24
-          : s === a.hand
-            ? -1.31 - 0.23 * pull
-            : -0.74 - 0.23 * Math.cos(t * 3),
+          : a.flip > 0.08 || a.slam
+            ? -1.9
+            : s === a.hand
+              ? -1.31 - 0.23 * pull
+              : -0.74 - 0.23 * Math.cos(t * 3),
       blend
     )
     const foot = j['foot' + l]

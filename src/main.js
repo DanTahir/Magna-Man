@@ -10,9 +10,14 @@ import { district } from './district.js'
 import { layout } from './city.js'
 import { environment } from './scenery.js'
 import { streets } from './street.js'
-import { ironHalo, audioSystem } from './effects.js'
+import { ironHalo } from './effects.js'
+import { soundtrack } from './sound.js'
+import { display } from './hud.js'
+import { progress as saves } from './missions.js'
+import { preferences, settingsPanel, gamepad } from './controls.js'
 import { game } from './play.js'
 import { clamp } from './motion.js'
+import { mood } from './mood.js'
 
 const $ = (id) => document.getElementById(id)
 const canvas = $('world')
@@ -27,7 +32,7 @@ async function boot() {
     progress = Math.max(progress, Math.min(99, Math.round((100 * loaded) / total)))
     $('startText').textContent = 'Loading ' + progress + '%'
   }
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  const renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
   renderer.autoClear = false
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
@@ -41,13 +46,62 @@ async function boot() {
   const city = layout()
   const [hero, people, fleet, assets] = await Promise.all([loadHero(), loadPeople(), loadFleet(), district()])
   T.DefaultLoadingManager.onProgress = undefined
-  const models = { actor: (name, color) => (name === 'hero' ? hero() : people(name, color)), fleet }
+  // Rigid Blender parts by name: enemy gear, props and the boss.
+  const gear = Object.fromEntries(
+    assets.skylife.children.map((part) => [
+      part.name,
+      () => {
+        const copy = part.clone(true)
+        copy.position.set(0, 0, 0)
+        const rotors = [0, 1, 2, 3].map((i) => copy.getObjectByName('Rotor' + i)).filter(Boolean)
+        copy.spin = (dt) => rotors.forEach((r, i) => (r.rotation.y += dt * (i % 3 ? 44 : -44)))
+        return copy
+      },
+    ])
+  )
+  const models = {
+    actor: (name, color) => (name === 'hero' ? hero() : people(name, color)),
+    fleet,
+    gear,
+    drone: gear.Drone,
+    core: () => new T.Group(),
+  }
+  const settings = preferences(),
+    store = saves()
   const post = film(renderer),
     exhibit = gallery(models, world.environment, menuScreen, renderer, assets)
-  const sky = environment(world, city, assets)
+  const sky = environment(world, city, assets, renderer)
   const traffic = streets(world, models, city)
-  const audio = audioSystem()
-  const play = game(world, camera, city, models, audio, panel)
+  const audio = soundtrack(settings)
+  $('bindings').innerHTML = [
+    ['Move', 'W A S D'],
+    ['Look and aim', 'Mouse'],
+    ['Swing, hold', 'Right mouse'],
+    ['Jump, launch', 'Space'],
+    ['Zip to a ledge or enemy', 'F'],
+    ['Dash, dodge', 'Q'],
+    ['Sword combo, parry', 'E'],
+    ['Fire iron dust', 'Left mouse'],
+    ['Sprint, dive in the air', 'Shift'],
+    ['Ground slam', 'C'],
+    ['Day or night, free roam', 'T'],
+    ['Pause', 'Esc'],
+  ]
+    .map(([a, b]) => '<div>' + a + '<kbd>' + b + '</kbd></div>')
+    .join('')
+  const hud = display()
+  const play = game(world, camera, city, models, audio, panel, { hud, store, settings, post })
+  // A chapter list and settings share the pause panel.
+  const options = settingsPanel(settings, () => audio.levels())
+  const chapters = document.createElement('div')
+  chapters.id = 'chapters'
+  ;['Iron sunset', 'Stolen signal', 'Blackout', 'Warden', 'Free roam'].forEach((name, i) => {
+    const b = document.createElement('button')
+    b.textContent = (i < 4 ? i + 1 + '  ' : '') + name
+    b.onclick = () => start(i)
+    chapters.append(b)
+  })
+  $('hint').after(options, chapters)
   const k = play.keys,
     pressed = new Set()
   const halo = ironHalo(portrait)
@@ -87,7 +141,7 @@ async function boot() {
     stable = 0
   function resize() {
     renderer.setPixelRatio(
-      quality * Math.min(devicePixelRatio, 1.6, Math.sqrt(2900000 / (innerWidth * innerHeight)))
+      quality * Math.min(devicePixelRatio, 1.6, Math.sqrt(4300000 / (innerWidth * innerHeight)))
     )
     renderer.setSize(innerWidth, innerHeight, false)
     post.resize()
@@ -114,22 +168,45 @@ async function boot() {
       innerHeight
     )
   }
-  $('startText').textContent = 'Start game'
+  $('startText').textContent = store.data.done ? 'Free roam' : 'Start game'
   $('showroom').disabled = $('controls').disabled = $('audio').disabled = false
   $('start').disabled = false
   function clear() {
     pressed.clear()
-    Object.assign(k, { x: 0, z: 0, jump: false, dive: false, fire: false, swing: false, blade: false })
+    Object.assign(k, {
+      x: 0,
+      z: 0,
+      jump: false,
+      dive: false,
+      fire: false,
+      swing: false,
+      blade: false,
+      dash: false,
+      zip: false,
+      slam: false,
+    })
   }
-  function start(restart = true) {
+  // Start a chapter by number, retry with 'retry', or resume with nothing.
+  function start(chapter) {
     clear()
     audio.init()
     audio.sound('click')
-    if (restart) play.reset()
+    if (chapter === 'retry') play.resume()
+    else if (chapter !== undefined) play.reset(chapter)
     state = 'play'
     $('menu').hidden = $('overlay').hidden = $('audio').hidden = true
     $('hud').hidden = false
-    canvas.requestPointerLock?.()?.catch(() => {})
+    lockPointer()
+  }
+  // Raw movement skips the desktop pointer curve where the browser allows it.
+  function lockPointer() {
+    const plain = () => canvas.requestPointerLock?.()?.catch?.(() => {})
+    try {
+      const p = canvas.requestPointerLock?.({ unadjustedMovement: true })
+      p?.catch?.((e) => e.name === 'NotSupportedError' && plain())
+    } catch {
+      plain()
+    }
   }
   function menuScreen() {
     state = 'menu'
@@ -137,36 +214,38 @@ async function boot() {
     play.hide()
     $('menu').hidden = $('audio').hidden = false
     $('overlay').hidden = $('hud').hidden = true
-    audio.wind(0)
+    audio.hush()
     if (document.pointerLockElement) document.exitPointerLock()
   }
   function panel(mode) {
     state = mode
     clear()
-    audio.wind(0)
+    audio.hush()
     if (document.pointerLockElement) document.exitPointerLock()
     $('overlay').hidden = false
     $('hud').hidden = true
     $('audio').hidden = mode !== 'pause'
     $('title').hidden = mode === 'controls'
-    $('bindings').hidden = $('hint').hidden = ['lost', 'won'].includes(mode)
+    const report = ['lost', 'won'].includes(mode)
+    $('bindings').hidden = $('hint').hidden = options.hidden = report
+    chapters.hidden = mode === 'controls' || mode === 'lost'
+    $('hint').textContent =
+      'Let go of a swing on the way up for a perfect release. Hold a direction and tap Q as a shot arrives to slip it. A gamepad works too.'
     const labels = {
       lost: [
         'Suit offline',
-        'The suit took too much damage. Break line of sight for five seconds to start recovering health.',
+        'The weave could not hold. Dash through incoming fire, and keep cuts coming: every takedown restores the suit.',
         'Retry',
       ],
       won: [
         'City secured',
-        'All three teams are down. Keep exploring New Meridian or return to the main menu.',
+        'WARDEN is scrap in Koi Court and Halcyon is on every front page. Style score ' +
+          play.score.toLocaleString('en-US') +
+          '. New Meridian is open: time trials, 40 iron cores, and whoever is foolish enough to come back.',
         'Free roam',
       ],
-      controls: [
-        'Controls',
-        'Take down three mercenary teams across the city. The cyan diamond marks your next grip.',
-        'Back',
-      ],
-      pause: ['Paused', 'Defeat all three mercenary teams. Red markers show their positions.', 'Resume'],
+      controls: ['Controls', 'New Meridian, 2089. Four contracts, then the whole city.', 'Back'],
+      pause: ['Paused', 'Best style score ' + store.data.best.toLocaleString('en-US') + '.', 'Resume'],
     }[mode]
     $('panelTitle').textContent = labels[0]
     $('brief').textContent = labels[1]
@@ -174,7 +253,7 @@ async function boot() {
   }
   function resume() {
     if (state === 'controls') menuScreen()
-    else start(state === 'lost')
+    else start(state === 'lost' ? 'retry' : undefined)
   }
   $('audio').onclick = () => {
     const enabled = audio.toggle()
@@ -188,10 +267,15 @@ async function boot() {
     $('gallery').hidden = false
     exhibit.open()
   }
-  $('start').onclick = () => start()
+  $('start').onclick = () => start(store.data.done ? 4 : 0)
   $('title').onclick = menuScreen
   $('controls').onclick = () => panel('controls')
   $('resume').onclick = resume
+  // One key, by context: the passage at a lift, otherwise a line.
+  function hook() {
+    play.selectFloor('passage')
+    k.zip = true
+  }
   function movement() {
     k.x = Number(pressed.has('KeyD')) - Number(pressed.has('KeyA'))
     k.z = Number(pressed.has('KeyW')) - Number(pressed.has('KeyS'))
@@ -212,7 +296,10 @@ async function boot() {
     }
     if (state !== 'play') return
     if (/^(Digit|Numpad)[123]$/.test(e.code)) play.selectFloor(Number(e.code.at(-1)) - 1)
-    if (e.code === 'KeyF') play.selectFloor('passage')
+    if (e.code === 'KeyF') hook()
+    if (e.code === 'KeyQ') k.dash = true
+    if (e.code === 'KeyC') k.slam = true
+    if (e.code === 'KeyT') play.toggleHour()
     pressed.add(e.code)
     movement()
     if (e.code === 'Space') {
@@ -227,12 +314,13 @@ async function boot() {
   document.addEventListener('mousemove', (e) => {
     if (state !== 'play') return
     if (Math.abs(e.movementX) > 450 || Math.abs(e.movementY) > 450) return
-    k.yaw += e.movementX * 0.0025
-    k.pitch = clamp(k.pitch - e.movementY * 0.00235, -1.37, 1.28)
+    k.moved = true
+    k.yaw += e.movementX * 0.0025 * settings.look
+    k.pitch = clamp(k.pitch - e.movementY * 0.00235 * settings.look * (settings.invert ? -1 : 1), -1.37, 1.28)
   })
   document.addEventListener('mousedown', (e) => {
     if (state !== 'play' || e.target !== canvas) return
-    if (!document.pointerLockElement) canvas.requestPointerLock?.()?.catch(() => {})
+    if (!document.pointerLockElement) lockPointer()
     if (e.button === 0) k.fire = true
     if (e.button === 2) k.swing = true
   })
@@ -247,19 +335,32 @@ async function boot() {
   document.addEventListener('pointerlockchange', () => {
     if (state === 'play' && !document.pointerLockElement) panel('pause')
   })
-  function frame(now) {
+  const pad = gamepad(play, pressed, settings, (what) => {
+    if (what === 'pause') panel('pause')
+    else if (what === 'hook') hook()
+    else if (state === 'menu' && what === 'confirm') $('start').click()
+    else if (state !== 'menu' && state !== 'showroom') {
+      if (what === 'confirm') resume()
+      else if (state !== 'lost') menuScreen()
+    } else if (state === 'showroom' && what === 'back') menuScreen()
+  })
+  let locked = false
+  function draw(now) {
     const dt = Math.min(0.066, (now - last) * 0.001)
+    pad(dt, state)
     // Wait for shader compilation and isolated hitches before adjusting resolution.
     average += 0.05 * (dt - average)
-    if (++stable > 130) {
+    if (++stable > 130 && !locked) {
       const next =
         average > 0.028
-          ? Math.max(0.67, quality - 0.11)
+          ? Math.max(0.56, quality - 0.11)
           : average < 0.018
             ? Math.min(1, quality + 0.11)
             : quality
       if (next !== quality) {
         quality = next
+        // Below three quarters, thin out the light shafts as well.
+        post.params.steps.value = quality < 0.75 ? 10 : quality < 0.95 ? 18 : 28
         resize()
       }
       stable = 0
@@ -270,30 +371,66 @@ async function boot() {
       exhibit.update(time, dt)
       post.begin()
       renderer.render(exhibit.scene, exhibit.camera)
-      post.end(exhibit.camera)
-      requestAnimationFrame(frame)
+      post.end(exhibit.camera, 0, 0)
       return
     }
     const menu = state === 'menu' || state === 'controls'
-    if (!menu && state !== 'play') {
-      requestAnimationFrame(frame)
-      return
-    }
+    if (!menu && state !== 'play') return
     time += dt
-    if (menu) titleScene()
-    else play.tick(dt)
+    if (menu) {
+      audio.idle()
+      titleScene()
+    } else play.tick(dt)
     traffic(camera, time)
-    sky(camera, time, menu, renderer)
+    sky(camera, time, menu, menu ? null : play.position)
     post.begin()
     renderer.render(world, camera)
     if (menu) {
-      post.defocus()
+      post.defocus(camera)
       renderer.clearDepth()
       renderer.render(portrait, lens)
     }
-    post.end(menu ? lens : camera, menu ? 0 : play.speed)
+    post.end(menu ? lens : camera, menu ? 0 : play.speed, menu ? 0 : 1)
+  }
+  function frame(now) {
+    if (!locked) draw(now)
     requestAnimationFrame(frame)
   }
+  if (location.hash === '#bench') {
+    locked = true
+    start(4)
+    import('./bench.js').then(({ bench }) =>
+      bench({
+        renderer,
+        play,
+        mood,
+        step: draw,
+        size(w, h) {
+          renderer.setPixelRatio(1)
+          renderer.setSize(w, h, false)
+          post.resize()
+          camera.aspect = w / h
+        },
+      })
+    )
+  }
+  // Deterministic frame stepping for visual checks. Absent from production builds.
+  if (import.meta.env.DEV)
+    window.lab = {
+      mood,
+      play,
+      store,
+      settings,
+      frame,
+      camera,
+      world,
+      renderer,
+      city,
+      post,
+      get state() {
+        return state
+      },
+    }
   requestAnimationFrame(frame)
 }
 boot().catch((e) => {

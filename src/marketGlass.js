@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { signs, rowCount } from './marketSigns.js'
 import { at, depth } from './levels.js'
+import { mood, lightGLSL } from './mood.js'
 
 // All panels and tiled floors share a draw. A reflected ray from an upper
 // walkway hits its own row of shops, so light moves underfoot as the view turns.
@@ -27,6 +28,7 @@ export function marketGlass(scene, assets) {
     const time = { value: 0 }
     const material = new T.ShaderMaterial({
       uniforms: {
+        ...mood,
         time,
         lettering: { value: signs() },
         stores: { value: assets.stores },
@@ -51,6 +53,7 @@ export function marketGlass(scene, assets) {
         varying vec3 point;
         uniform sampler2D mid, upper, stores, lettering, stone,normalTex;
         uniform float time;
+        ${lightGLSL}
         vec3 display(float level,float n,vec2 p,float blur){
           p=clamp(p,.009,.991);
           vec3 result=vec3(0.);
@@ -146,11 +149,11 @@ export function marketGlass(scene, assets) {
               float pulse=pow(max(0.,cos(sign(x)*dot(p,vec2(-along.y,along.x))*.837+time*2.6)),8.);
               col+=tint*activeLane*(.083*exp(-guide*1.48)+(1.17+1.88*pulse)*(1.-smoothstep(.044-a,.044+a,guide)));
             }
-            col+=vec3(.05,.098,.16)*sheen*sheen;
+            col*=mix(1.,.62,night);
+            col+=vec3(.05,.098,.16)*sheen*sheen*mix(1.,.4,night);
+            col+=(albedo*.36+.03)*(1.-seam*.7)*sunColor()*sunSoft(point+SUN*.3)*SUN.y;
           }
-          float light=pow(max(0.,dot(dir,normalize(vec3(.15,.16,-1.)))),8.);
-          vec3 fog=vec3(.039,.084,.145)+light*vec3(.27,.072,.046);
-          gl_FragColor=vec4(mix(col,fog,1.-exp(-.000062*dist*dist)),1.);
+          gl_FragColor=vec4(mix(col,haze(dir,point.y),fogAt(dist)),1.);
         }`,
     })
     scene.add(new T.Mesh(mergeGeometries(panels), material))

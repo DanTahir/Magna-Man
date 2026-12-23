@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 as V } from 'three'
 import { layout } from '../src/city.js'
-import { solid, ray, anchor, STEP, advance, newPlayer, REACH } from '../src/motion.js'
+import { solid, drum, turned, press, ray, anchor, STEP, advance, newPlayer, REACH } from '../src/motion.js'
 
 const controls = (extra = {}) => ({ yaw: 0, pitch: 0, x: 0, z: 1, swing: true, ...extra })
 const { boxes } = layout()
@@ -12,7 +12,13 @@ function checkSurface(hit, from) {
   assert.ok(box.attach)
   assert.ok(dist <= REACH)
   assert.ok(point.toArray().every((v, i) => v >= box.lo[i] - 1e-5 && v <= box.hi[i] + 1e-5))
-  assert.ok(point.toArray().some((v, i) => Math.abs(v - box.lo[i]) < 1e-5 || Math.abs(v - box.hi[i]) < 1e-5))
+  const capped = [box.lo[1], box.hi[1]].some((y) => Math.abs(point.y - y) < 1e-5)
+  if (box.r) assert.ok(capped || Math.abs(Math.hypot(point.x - box.x, point.z - box.z) - box.r) < 1e-5)
+  else if (box.turn !== undefined) assert.ok(capped || Math.abs(press(box, point, 0).depth) < 1e-5)
+  else
+    assert.ok(
+      point.toArray().some((v, i) => Math.abs(v - box.lo[i]) < 1e-5 || Math.abs(v - box.hi[i]) < 1e-5)
+    )
   assert.ok(Math.abs(point.distanceTo(from) - dist) < 1e-5)
 }
 
@@ -106,5 +112,25 @@ test('a high impact costs suit health, a small landing does not', () => {
     for (let i = 0; i < 360 && !a.ground; i++) advance(a, controls({ swing: false, z: 0 }), [], STEP)
     assert.ok(a.ground)
     assert.equal(a.hp < 100, damaged)
+  }
+})
+
+test('round and rotated walls stop rays and runners at their true surface', () => {
+  const round = drum(0, 20, -20, 8, 40),
+    square = turned(0, 20, -20, 12, 40, 12, Math.PI / 4)
+  const p = new V(0, 5, 0),
+    north = new V(0, 0, -1)
+  assert.ok(Math.abs(ray([round], p, north).dist - 12) < 1e-9)
+  assert.ok(Math.abs(ray([square], p, north).dist - (20 - 6 * Math.SQRT2)) < 1e-6)
+  // The corner of the envelope is open air for both plans.
+  for (const box of [round, square]) assert.equal(ray([box], new V(7.4, 5, -8), north, 6), null)
+  for (const box of [round, square]) {
+    const a = newPlayer()
+    a.p.set(0, 1, -9)
+    for (let i = 0; i < 90; i++) {
+      advance(a, controls({ swing: false }), [box], STEP)
+      assert.ok(press(box, a.p, 0.39).depth < 0.02)
+    }
+    assert.ok(a.p.y > 1.4, 'climbs the wall')
   }
 })

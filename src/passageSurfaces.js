@@ -1,3 +1,4 @@
+import { mood, lightGLSL } from './mood.js'
 import * as T from 'three'
 import { opening, clearance } from './skyways.js'
 
@@ -44,6 +45,7 @@ export function passageSurfaces(scene, city, assets) {
   const time = { value: 0 }
   const mat = new T.ShaderMaterial({
     uniforms: {
+      ...mood,
       time,
       grain: { value: assets.concrete },
       stoneNormal: { value: assets.concreteNormal },
@@ -71,6 +73,7 @@ export function passageSurfaces(scene, city, assets) {
 }
 
 const surface = `
+${lightGLSL}
 varying vec4 dims,frame;
 varying vec3 world;
 varying vec2 local;
@@ -270,6 +273,7 @@ vec3 floorFinish(vec2 ray,float rise,float aa,vec3 tint,vec3 lamp){
  col+=tint*(stripe(guide,.044,edge)*(1.17+pulse*1.88)+chevron*(.39+1.1*pulse)*smoothstep(3.95,4.3,length(route)+(dims.w>2.5?0.:6.)))*lane;
  float threshold=abs(end-.42);
  if(dims.w<2.5)col+=vec3(.175,.189,.185)*stripe(threshold,.024,aa)*smoothstep(2.67,2.86,x);
+ if(bridge)col+=(grainColor*.34+.03)*(1.-grout)*sunColor()*sunSoft(world+SUN*.3)*SUN.y;
  return col;
 }
 
@@ -284,7 +288,6 @@ void main(){
  vec3 col;
  if(dims.w>.5 && dims.w<1.5)col=ceiling(cassette(local),aa,tint,lamp);
  else col=floorFinish(ray,clamp(-dir.y,.0,1.),aa,tint,lamp);
- float sun=pow(max(0.,dot(dir,normalize(vec3(.15,.16,-1.)))),8.);
- vec3 fog=vec3(.039,.084,.145)+sun*vec3(.27,.072,.046);
- gl_FragColor=vec4(mix(col,fog,1.-exp(-.000062*dist*dist)),1.);
+ col*=mix(1.,.8,night);
+ gl_FragColor=vec4(mix(col,haze(dir,world.y),fogAt(dist)),1.);
 }`

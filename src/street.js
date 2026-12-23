@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { rng } from './city.js'
+import { canal } from './canal.js'
 import { maxWalkers, shoppers } from './shoppers.js'
 import { hubs, hubTransform } from './fleet.js'
 
@@ -106,6 +107,7 @@ export function streets(scene, models, city) {
       for (let i = -5; i <= 5; i++)
         for (let j = 0; j < 12; j++) {
           const lane = i * 52 + (rnd() > 0.56 ? 4.8 : 1.76) * s
+          if (across && i * 52 === canal.z) continue
           const rotation = (across ? -Math.PI / 2 : 0) + (s < 0 ? Math.PI : 0)
           cars.push({
             across,

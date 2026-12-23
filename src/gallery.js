@@ -8,14 +8,39 @@ export function gallery(models, environment, back, renderer, assets) {
   scene.environment = environment
   scene.environmentIntensity = 0.64
   const $ = (id) => document.getElementById(id)
+  // Aircraft hover on the turntable. Each entry gives distance, height and lift.
+  const hover = (name, scale, y) => {
+    const o = models.gear[name]()
+    const holder = new T.Group()
+    o.scale.setScalar(scale)
+    o.position.y = y
+    o.traverse((part) => {
+      // Outdoor paint values, brought down to studio lighting.
+      if (!part.isMesh || !/Ceramic|Steel|Olive/.test(part.material.name)) return
+      part.material = part.material.clone()
+      part.material.color.multiplyScalar(0.4)
+      part.material.envMapIntensity = 0.7
+    })
+    holder.add(o)
+    holder.userData.spin = o.spin
+    return holder
+  }
   const items = [
-    ['APEX R', '01 / 06     ·     HYPERCAR', displayCar(models, false, 0xfe4106)],
-    ['NOVA GT', '02 / 06     ·     GRAND TOURER', displayCar(models, true, 0x22a2bc)],
-    ['MAGNA-MAN', '03 / 06     ·     IRON DUST SUIT', models.actor('hero')],
-    ['MERCENARY', '04 / 06     ·     INTERDICTION UNIT', models.actor('merc')],
-    ['COURIER', '05 / 06     ·     NEW MERIDIAN', models.actor('courier', 0xc51832)],
-    ['CIVILIAN', '06 / 06     ·     NEW MERIDIAN', models.actor('local', 0xcb690c)],
-  ]
+    ['APEX R', 'HYPERCAR', displayCar(models, false, 0xfe4106)],
+    ['NOVA GT', 'GRAND TOURER', displayCar(models, true, 0x22a2bc)],
+    ['MAGNA-MAN', 'IRON DUST SUIT', models.actor('hero')],
+    ['MERCENARY', 'INTERDICTION UNIT', models.actor('merc')],
+    ['COURIER', 'NEW MERIDIAN', models.actor('courier', 0xc51832)],
+    ['CIVILIAN', 'NEW MERIDIAN', models.actor('local', 0xcb690c)],
+    ['KESTREL', 'PRIVATE HOVERCAR', hover('Spinner', 0.9, 0.42), [6.6, 0.85, 1.5]],
+    ['WASP', 'HUNTER DRONE', hover('Drone', 1.3, 1.15), [4.4, 1.1, 1.1]],
+    ['WARDEN', 'HALCYON GUNSHIP', hover('Warden', 0.34, 1.75), [8.4, 1.6, 2.3]],
+  ].map(([name, kind, obj, shot], i, all) => [
+    name,
+    `0${i + 1} / 0${all.length}     ·     ${kind}`,
+    obj,
+    shot,
+  ])
   scene.background = new T.Color(0x0c1321)
   scene.fog = new T.FogExp2(0x101c30, 0.017)
   const stage = new T.Group()
@@ -137,7 +162,8 @@ export function gallery(models, environment, back, renderer, assets) {
     stage.clear()
     stage.add(obj)
     turn = index < 2 ? Math.PI + 0.92 : Math.PI - 0.44
-    mat.uniforms.foot.value.set(...(index < 2 ? [1.18, 2.59] : [0.44, 0.38]))
+    const wide = items[index][3]?.[2]
+    mat.uniforms.foot.value.set(...(index < 2 ? [1.18, 2.59] : wide ? [wide, wide] : [0.44, 0.38]))
     elevation = 0
     zoom = 1
     idle = 2
@@ -184,16 +210,22 @@ export function gallery(models, environment, back, renderer, assets) {
         suit.j.footL.rotation.z = 0.159
         suit.position.y = -0.011
       }
-      if (index >= 3) walk(items[index][2], t, 0.04)
+      const shot = items[index][3]
+      if (index >= 3 && !shot) walk(items[index][2], t, 0.04)
+      if (shot) {
+        items[index][2].position.y = Math.sin(t * 1.3) * 0.05
+        items[index][2].userData.spin?.(dt)
+      }
       idle -= dt
       if (idle <= 0 && drag === null) turn += dt * 0.14
       stage.rotation.y = turn
       mat.uniforms.turn.value = turn
       camera.aspect = innerWidth / innerHeight
       const car = index < 2
-      const d = (car ? 6.85 : 4.32) * zoom * Math.max(1, (car ? 1.63 : 0.87) / camera.aspect)
-      const h = car ? 0.63 : 1.02 + Math.max(0, 1 - zoom) * 0.895
-      const angle = elevation + (car ? 0.2 : 0.06)
+      const d =
+        (shot ? shot[0] : car ? 6.85 : 4.32) * zoom * Math.max(1, (car || shot ? 1.63 : 0.87) / camera.aspect)
+      const h = shot ? shot[1] : car ? 0.63 : 1.02 + Math.max(0, 1 - zoom) * 0.895
+      const angle = elevation + (car || shot ? 0.2 : 0.06)
       camera.position.set(0, Math.max(0.19, h + d * Math.sin(angle)), d * Math.cos(angle))
       camera.lookAt(0, h, 0)
       camera.updateProjectionMatrix()

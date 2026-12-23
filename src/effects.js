@@ -169,8 +169,8 @@ export function bladeTrace(scene) {
       coord=vec2(float(gl_VertexID%2),age);
       gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
       fragmentShader: `varying vec2 coord;void main(){
-      float edge=pow(coord.x,7.);
-      gl_FragColor=vec4(1.72,.015+.15*edge,.071+.11*edge,(.16*coord.x+.63*edge)*pow(1.-coord.y,2.));
+      float edge=pow(clamp(coord.x,0.,1.),7.);
+      gl_FragColor=vec4(1.72,.015+.15*edge,.071+.11*edge,(.16*coord.x+.63*edge)*pow(clamp(1.-coord.y,0.,1.),2.));
     }`,
     })
   )
@@ -198,71 +198,49 @@ export function bladeTrace(scene) {
   }
 }
 
-export function audioSystem() {
-  let ctx,
-    master,
-    wind,
-    active = true
-  function init() {
-    if (ctx) {
-      ctx.resume()
-      return
+// An expanding ring of displaced dust: flat for a slam, facing travel in air.
+export function shockwave(scene) {
+  const pool = Array.from({ length: 6 }, () => {
+    const mesh = new T.Mesh(
+      new T.PlaneGeometry(2, 2),
+      new T.ShaderMaterial({
+        uniforms: { age: { value: 0 }, tint: { value: new T.Color() } },
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+        blending: T.AdditiveBlending,
+        vertexShader:
+          'varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        fragmentShader: `varying vec2 p;uniform float age;uniform vec3 tint;void main(){
+          float r=length(p),a=atan(p.y,p.x);
+          float edge=1.-pow(1.-age,2.4);
+          float grit=.65+.35*sin(a*37.+sin(a*11.)*4.);
+          float w=exp(-abs(r-edge)*mix(34.,15.,age))*grit;
+          gl_FragColor=vec4(tint*w*2.6*(1.-age),1.);}`,
+      })
+    )
+    mesh.visible = false
+    scene.add(mesh)
+    return { mesh, life: 0, span: 1 }
+  })
+  let cursor = 0
+  const show = (p, color, radius, span, facing) => {
+    const o = pool[(cursor = (cursor + 1) % pool.length)]
+    o.life = o.span = span
+    o.mesh.visible = true
+    o.mesh.position.copy(p)
+    o.mesh.scale.setScalar(radius)
+    o.mesh.material.uniforms.tint.value.setHex(color)
+    if (facing) o.mesh.lookAt(p.clone().add(facing))
+    else o.mesh.rotation.set(-Math.PI / 2, 0, 0)
+  }
+  show.tick = (dt) => {
+    for (const o of pool) {
+      if (!o.mesh.visible) continue
+      o.life -= dt
+      o.mesh.material.uniforms.age.value = Math.min(1, 1 - o.life / o.span)
+      if (o.life <= 0) o.mesh.visible = false
     }
-    ctx = new AudioContext()
-    master = ctx.createGain()
-    master.connect(ctx.destination)
-    master.gain.value = active ? 0.34 : 0
-    const src = ctx.createBufferSource(),
-      filter = ctx.createBiquadFilter()
-    const b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
-    const data = b.getChannelData(0)
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
-    src.buffer = b
-    src.loop = true
-    wind = ctx.createGain()
-    wind.gain.value = 0
-    filter.type = 'lowpass'
-    filter.frequency.value = 730
-    src.connect(filter).connect(wind).connect(master)
-    src.start()
   }
-  function sound(key) {
-    if (!ctx || !active) return
-    const [a, b, duration, type, amount] = {
-      catch: [170, 1310, 0.145, 'triangle', 0.38],
-      leap: [216, 564, 0.17, 'sine', 0.27],
-      fire: [620, 61, 0.097, 'sawtooth', 0.17],
-      blade: [1330, 82, 0.27, 'triangle', 0.48],
-      hurt: [110, 29, 0.21, 'sawtooth', 0.32],
-      down: [232, 931, 0.23, 'sine', 0.33],
-      arrival: [994, 994, 0.51, 'sine', 0.23],
-      click: [466, 699, 0.13, 'sine', 0.3],
-      land: [105, 25, 0.17, 'triangle', 0.48],
-    }[key]
-    const osc = ctx.createOscillator(),
-      gain = ctx.createGain(),
-      now = ctx.currentTime
-    osc.type = type
-    osc.frequency.setValueAtTime(a, now)
-    osc.frequency.exponentialRampToValueAtTime(b, now + duration)
-    gain.gain.setValueAtTime(amount, now)
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration)
-    osc.connect(gain).connect(master)
-    osc.start()
-    osc.stop(now + duration)
-  }
-  return {
-    init,
-    sound,
-    wind(speed) {
-      if (wind) wind.gain.setTargetAtTime(Math.min(0.53, speed ** 2 * 0.00035), ctx.currentTime, 0.09)
-    },
-    toggle() {
-      active = !active
-      init()
-      master.gain.value = active ? 0.34 : 0
-      sound('click')
-      return active
-    },
-  }
+  return show
 }

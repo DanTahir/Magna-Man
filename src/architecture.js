@@ -1,14 +1,17 @@
 import * as T from 'three'
 import { rng } from './city.js'
+import { canal } from './canal.js'
+import { mood, lightGLSL } from './mood.js'
 import { solid } from './motion.js'
 import { crown } from './landmarks.js'
 import { marketDistrict } from './markets.js'
 import { assemblage } from './district.js'
+import { roofscape } from './skylife.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 export function architecture(scene, city, assets) {
-  const { kit, ad } = assets
-  const { place, blocks, build } = assemblage(scene, kit)
+  const { ad } = assets
+  const { place, blocks, build, casters, material } = assemblage(scene, assets)
   Object.assign(blocks, {
     jade: 0x63ffc7,
     gold: 0xffcb79,
@@ -41,7 +44,7 @@ export function architecture(scene, city, assets) {
     const style = b.style
     const accent = ['rose', 'hot', 'cyan', 'ice', 'cyan'][style]
     if (roof) crown(place, city, b)
-    if (roof && top < 60 && !(x === -26 && z === -26) && !(x === 130 && z === -78)) {
+    if (roof && !b.podium && top < 60 && !(x === -26 && z === -26) && !(x === 130 && z === -78)) {
       for (let i = 0; i < 2; i++) {
         const bx = x - 6.7,
           bz = z + 5 + i * 3.43
@@ -144,14 +147,59 @@ export function architecture(scene, city, assets) {
       }
     }
   }
+  for (const f of city.forms) {
+    // Flat-topped forms carry a landmark sized to the roof they actually have.
+    const last = f.plates.at(-1)
+    const half = { drum: 9.4, twist: 7.6, screw: 6.4, prism: 7.5, waist: 7.2 }[f.name]
+    if (half) crown(place, city, { x: f.x, z: f.z, w: half * 2, d: half * 2, hi: [0, f.top] })
+    if (f.name === 'crates' || f.name === 'eye') place('Cooler', last.x - 3, f.top, last.z)
+    for (const [i, [x, y, z]] of (f.gardens ?? []).entries())
+      place('Sakura', x, y, z, i * 2.1, 1.35, 1.35, 1.35)
+  }
+  for (const [i, b] of city.gates.entries()) {
+    const across = b.w > b.d,
+      half = (across ? b.d : b.w) / 2 + 0.5,
+      ht = b.h - 3.2
+    for (const s of [-1, 1]) {
+      const a = (across ? 0 : Math.PI / 2) + (s < 0 ? Math.PI : 0)
+      for (const u of [-1, 1]) {
+        const x = b.x + (across ? u * 5.4 : s * half),
+          z = b.z + (across ? s * half : u * 5.4)
+        panel(
+          x + (across ? 0 : s * 0.12),
+          b.y,
+          z + (across ? s * 0.12 : 0),
+          a,
+          ht * 0.5,
+          ht,
+          (i + (u > 0 ? 2 : 0) + (s > 0 ? 1 : 0)) % 4
+        )
+        place('ledge', x, b.y, z - (across ? s * 0.02 : 0), a, ht * 0.5 + 0.4, ht + 0.4, 0.2)
+      }
+    }
+  }
+  // Quay edges and mooring lights along the canal.
+  for (let i = -6; i < 6; i++)
+    for (const s of [-1, 1]) {
+      const x = i * 52 + 26,
+        z = canal.z + s * 5.05,
+        length = 52 - canal.bridge * 2
+      place('slab', x, 0.12, z, 0, length, 0.26, 0.5)
+      place('frame', x, 0.72, z, 0, length, 0.08, 0.08)
+      place(s > 0 ? 'cyan' : 'hot', x, 0.05, z - s * 0.27, 0, length, 0.07, 0.04)
+      for (let j = 0; j <= 8; j++) place('frame', x + (j / 8 - 0.5) * length, 0.44, z, 0, 0.09, 0.62, 0.09)
+      for (const e of [-1, 1])
+        place('slab', x + (e * (length + 0.4)) / 2, 0.2, z - s * 0.9, 0, 0.6, 0.45, 2.2)
+    }
   const panels = new T.Mesh(
     mergeGeometries(ads),
     new T.ShaderMaterial({
-      uniforms: { poster: { value: ad }, time: { value: 0 } },
+      uniforms: { ...mood, poster: { value: ad }, time: { value: 0 } },
       vertexShader: `varying vec3 pos;varying vec2 vUv;varying float dist;void main(){
       pos=position;vUv=uv;dist=distance(position,cameraPosition);
       gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
       fragmentShader: `varying vec3 pos;varying vec2 vUv;varying float dist;uniform sampler2D poster;uniform float time;
+      ${lightGLSL}
       void main(){
         if(dist<1.3)discard;
         vec3 c=texture2D(poster,vUv).rgb*1.62;
@@ -159,10 +207,7 @@ export function architecture(scene, city, assets) {
         c*=1.+s*.18*sin(vUv.y*3280.);
         c+=.13*smoothstep(.906,1.,cos(vUv.y*3.14159-time*.61))*c;
         c+=vec3(.005,.011,.02);
-        float light=pow(max(0.,dot(normalize(pos-cameraPosition),normalize(vec3(.15,.17,-1.)))),8.);
-        float high=smoothstep(0.,126.,pos.y);
-        vec3 haze=mix(vec3(.026,.084,.147),vec3(.10,.155,.265),high)+vec3(.62,.15,.072)*light*(.2+.8*high);
-        gl_FragColor=vec4(mix(c,haze,1.-exp(-.000043*dist*dist)),1.);
+        gl_FragColor=vec4(mix(c,haze(normalize(pos-cameraPosition),pos.y),fogAt(dist)*.9),1.);
       }`,
     })
   )
@@ -202,8 +247,9 @@ export function architecture(scene, city, assets) {
   const trams = Array.from({ length: 6 }, () => place('Rail', 0, 0, 0))
   const couriers = Array.from({ length: 34 }, () => place('Skiff', 0, 0, 0))
   const updateMarkets = marketDistrict(scene, city, place, assets)
-  const draw = build()
-  return (camera, t) => {
+  roofscape(city, place)
+  const paint = build()
+  function draw(camera, t) {
     updateMarkets(t)
     panels.material.uniforms.time.value = t
     trams.forEach((m, i) => {
@@ -226,6 +272,7 @@ export function architecture(scene, city, assets) {
         xAxis ? lane : -z * sign
       )
     })
-    draw(camera)
+    paint(camera, t)
   }
+  return { draw, casters, material }
 }

@@ -58,6 +58,7 @@ export function atmosphere(world, city) {
   for (const b of city.towers) {
     if (
       b.hi[1] >= 60 ||
+      b.podium ||
       (b.x === -26 && b.z === -26) ||
       (b.x === 130 && b.z === -78) ||
       random() < 0.37 ||

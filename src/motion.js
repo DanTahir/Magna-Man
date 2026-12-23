@@ -1,4 +1,5 @@
 import { Vector3 as V, MathUtils } from 'three'
+import { groundAt } from './canal.js'
 
 export const clamp = MathUtils.clamp
 export const forward = (yaw) => new V(Math.sin(yaw), 0, -Math.cos(yaw))
@@ -18,6 +19,93 @@ export const solid = (x, y, z, w, h, d, attach = true) => ({
   hi: [x + w / 2, y + h / 2, z + d / 2],
   attach,
 })
+
+// Round and rotated towers carry their exact plan inside an axis-aligned
+// envelope. The envelope stays the broad phase for every query.
+export function drum(x, y, z, r, h, attach = true) {
+  return { ...solid(x, y, z, r * 2, h, r * 2, attach), r }
+}
+export function turned(x, y, z, w, h, d, turn, attach = true) {
+  const c = Math.cos(turn),
+    s = Math.sin(turn)
+  const ax = Math.abs(c) * w + Math.abs(s) * d,
+    az = Math.abs(s) * w + Math.abs(c) * d
+  return { ...solid(x, y, z, ax, h, az, attach), turn, c, s, lw: w, ld: d }
+}
+// Entry distance into the true plan, once the envelope has been crossed.
+function plan(b, p, d, near, far, margin) {
+  let ox = p.x - b.x,
+    oz = p.z - b.z,
+    dx = d.x,
+    dz = d.z
+  if (b.r) {
+    const r = b.r + margin,
+      A = dx * dx + dz * dz,
+      B = ox * dx + oz * dz,
+      C = ox * ox + oz * oz - r * r
+    if (A < 1e-9) return C < 0 ? near : null
+    const disc = B * B - A * C
+    if (disc < 0) return null
+    const root = Math.sqrt(disc)
+    near = Math.max(near, (-B - root) / A)
+    return near <= Math.min(far, (-B + root) / A) ? near : null
+  }
+  ;[ox, oz] = [ox * b.c - oz * b.s, ox * b.s + oz * b.c]
+  ;[dx, dz] = [dx * b.c - dz * b.s, dx * b.s + dz * b.c]
+  for (const [o, s, half] of [
+    [ox, dx, b.lw / 2 + margin],
+    [oz, dz, b.ld / 2 + margin],
+  ]) {
+    if (Math.abs(s) < 1e-8) {
+      if (Math.abs(o) > half) return null
+      continue
+    }
+    const a = (-half - o) / s,
+      c = (half - o) / s
+    near = Math.max(near, Math.min(a, c))
+    far = Math.min(far, Math.max(a, c))
+    if (near > far) return null
+  }
+  return near
+}
+// Depth and outward normal of a vertical capsule pressed against a wall.
+export function press(b, p, radius) {
+  const dx = p.x - b.x,
+    dz = p.z - b.z
+  if (b.r) {
+    const d = Math.hypot(dx, dz)
+    return { depth: b.r + radius - d, n: d > 1e-6 ? new V(dx / d, 0, dz / d) : new V(1, 0, 0) }
+  }
+  const c = b.c ?? 1,
+    s = b.s ?? 0
+  const lx = dx * c - dz * s,
+    lz = dx * s + dz * c
+  const px = (b.lw ?? b.w) * 0.5 + radius - Math.abs(lx),
+    pz = (b.ld ?? b.d) * 0.5 + radius - Math.abs(lz)
+  if (px <= 0 || pz <= 0) return { depth: 0 }
+  if (px < pz) {
+    const k = Math.sign(lx) || 1
+    return { depth: px, n: new V(k * c, 0, -k * s) }
+  }
+  const k = Math.sign(lz) || 1
+  return { depth: pz, n: new V(k * s, 0, k * c) }
+}
+// Closest useful grip inside the plan to a wanted point.
+function within(b, x, z, inset) {
+  if (b.r) {
+    const dx = x - b.x,
+      dz = z - b.z,
+      k = Math.min(1, (b.r - inset) / (Math.hypot(dx, dz) || 1))
+    return [b.x + dx * k, b.z + dz * k]
+  }
+  if (b.turn === undefined)
+    return [clamp(x, b.lo[0] + inset, b.hi[0] - inset), clamp(z, b.lo[2] + inset, b.hi[2] - inset)]
+  const dx = x - b.x,
+    dz = z - b.z
+  const lx = clamp(dx * b.c - dz * b.s, inset - b.lw / 2, b.lw / 2 - inset),
+    lz = clamp(dx * b.s + dz * b.c, inset - b.ld / 2, b.ld / 2 - inset)
+  return [b.x + lx * b.c + lz * b.s, b.z - lx * b.s + lz * b.c]
+}
 
 // Slab intersection. Return the first surface along the ray, including non-grippable obstacles.
 export function ray(boxes, p, d, limit = Infinity, margin = 0) {
@@ -42,6 +130,11 @@ export function ray(boxes, p, d, limit = Infinity, margin = 0) {
         far = Math.min(far, Math.max(a, c))
         if (near > far) continue outer
       }
+    }
+    if (b.r || b.turn !== undefined) {
+      const entry = plan(b, p, d, near, far, margin)
+      if (entry === null) continue
+      near = entry
     }
     if (near < dist) {
       box = b
@@ -91,11 +184,11 @@ export function anchor(boxes, p, yaw, pitch, hand = 1) {
     .addScaledVector(r, hand * 8)
   for (const b of boxes) {
     if (!b.attach || b.hi[1] < p.y + 6) continue
-    const v = new V(
-      clamp(target.x, b.lo[0] + 0.25, b.hi[0] - 0.25),
-      Math.min(b.hi[1] - 0.25, p.y + clamp(31 + pitch * 21, 19, 55)),
-      clamp(target.z, b.lo[2] + 0.25, b.hi[2] - 0.25)
-    ).sub(p)
+    if (b.lo[1] > p.y + 60) continue
+    const [gx, gz] = within(b, target.x, target.z, 0.25)
+    const v = new V(gx, Math.min(b.hi[1] - 0.25, p.y + clamp(31 + pitch * 21, 19, 55)), gz)
+    v.y = Math.max(v.y, b.lo[1] + 0.25)
+    v.sub(p)
     const len = v.length(),
       ahead = v.dot(f),
       across = v.dot(r)
@@ -115,6 +208,47 @@ export function anchor(boxes, p, yaw, pitch, hand = 1) {
   return null
 }
 
+// A rooftop, ledge or deck edge he can pull straight to. The tether has to
+// land on a building he can see, just like a swing line.
+export function perch(boxes, p, yaw, pitch, limit = 72) {
+  const aim = forward(yaw).multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch))
+  let best = null
+  for (const [dy, dx] of [
+    [0, 0],
+    [0.05, 0],
+    [-0.05, 0],
+    [0, 0.05],
+    [0, -0.05],
+    [0.11, 0],
+    [-0.1, 0.05],
+    [-0.1, -0.05],
+  ]) {
+    const d = aim.clone().addScaledVector(right(yaw), dx).addScaledVector(UP, dy).normalize()
+    const hit = ray(boxes, p, d, limit)
+    if (!hit || hit.dist < 6) continue
+    const top = hit.box.hi[1]
+    const onTop = Math.abs(hit.point.y - top) < 0.05
+    if (!onTop && top - hit.point.y > 9) continue
+    const inward = d.clone().setY(0).normalize()
+    const spot = hit.point.clone().addScaledVector(inward, onTop ? 0 : 0.75)
+    spot.y = top + 1.02
+    // Headroom at the landing, and a clear line to the edge itself.
+    if (
+      boxes.some(
+        (b) => press(b, spot, 0.42).depth > 0.02 && spot.y - 0.95 < b.hi[1] && spot.y + 0.95 > b.lo[1]
+      )
+    )
+      continue
+    const lip = hit.point.clone().setY(top + 0.6)
+    const path = lip.clone().sub(p),
+      dist = path.length()
+    if (dist > limit || ray(boxes, p, path.normalize(), dist - 1.2)) continue
+    const score = Math.hypot(dx, dy) + dist * 0.0012 + (onTop ? 0.05 : 0)
+    if (!best || score < best.score) best = { spot, lip, box: hit.box, dist, score }
+  }
+  return best
+}
+
 export function newPlayer() {
   return {
     p: SPAWN.clone(),
@@ -131,6 +265,20 @@ export function newPlayer() {
     blade: 0,
     fire: 0,
     land: 0,
+    // Buffered inputs and short-lived movement states, in seconds.
+    leap: 0,
+    dash: 0,
+    dashes: 1,
+    evade: 0,
+    zip: null,
+    slam: 0,
+    flip: 0,
+    launch: 0,
+    air: 0,
+    peak: 0,
+    wade: false,
+    regen: 6,
+    spare: 1,
   }
 }
 
@@ -142,30 +290,54 @@ export function detach(a, leap = false) {
   a.delay = leap ? 0.18 : 0.04
 }
 
-function collide(a, boxes, wish, dt) {
+function collide(a, boxes, wish, dt, event) {
   const { p, v } = a
   a.ground = false
+  const before = a.wall
   a.wall = null
   const radius = 0.39,
     half = 1
   function land(y) {
-    if (v.y < -21) a.land = Math.min(1, -v.y / 43)
-    if (v.y < -38) {
-      a.hp = Math.max(0, a.hp - Math.min(22, (-v.y - 38) * 1.5))
-      a.hit = 0.32
-      a.grace = 4
+    if (a.slam) {
+      event('slam')
+      a.land = 1
+      a.slam = 0
+      v.x *= 0.2
+      v.z *= 0.2
+    } else {
+      if (v.y < -21) a.land = Math.min(1, -v.y / 43)
+      if (v.y < -38) {
+        a.hp = Math.max(0, a.hp - Math.min(22, (-v.y - 38) * 1.5))
+        a.hit = 0.32
+        a.grace = 4
+      }
     }
     p.y = y + half
     v.y = 0
     a.ground = true
+    a.flip = 0
+    a.dashes = a.spare
   }
-  if (p.y < half) land(0)
+  const floor = groundAt(p.x, p.z)
+  a.wade = floor < 0 && p.y < 0.6
+  if (p.y < half + floor) {
+    // Vault out over the quay rather than snapping up to street height.
+    if (floor === 0 && p.y < half - 0.4) {
+      p.y = half
+      v.y = 8.4
+      event('splash')
+    } else {
+      if (floor < 0 && v.y < -3) event('splash')
+      land(floor)
+    }
+  }
   for (const b of boxes) {
-    const dx = p.x - b.x,
-      dz = p.z - b.z
-    const px = b.w * 0.5 + radius - Math.abs(dx),
-      pz = b.d * 0.5 + radius - Math.abs(dz)
-    if (px <= 0 || pz <= 0 || p.y - half >= b.hi[1] || p.y + half <= b.lo[1]) continue
+    if (p.y - half >= b.hi[1] || p.y + half <= b.lo[1]) continue
+    // A rotated plan pushes out along its own axes, so its corners reach further.
+    const reach = b.turn === undefined ? radius : radius * 1.42
+    if (Math.abs(p.x - b.x) >= b.w * 0.5 + reach || Math.abs(p.z - b.z) >= b.d * 0.5 + reach) continue
+    const { depth, n } = press(b, p, radius)
+    if (depth <= 0) continue
     if (p.y - half - v.y * dt >= b.hi[1] - 0.07 && v.y <= 0) {
       land(b.hi[1])
       continue
@@ -175,46 +347,166 @@ function collide(a, boxes, wish, dt) {
       v.y = 0
       continue
     }
-    const n = px < pz ? new V(Math.sign(dx) || 1, 0, 0) : new V(0, 0, Math.sign(dz) || 1)
-    p.addScaledVector(n, Math.min(px, pz))
+    p.addScaledVector(n, depth)
     const speed = Math.max(0, -v.dot(n))
     v.addScaledVector(n, speed)
-    if (b.attach && wish.dot(n) < -0.32) {
+    const push = -wish.dot(n)
+    if (!b.attach || a.slam) continue
+    const along = wish.clone().addScaledVector(n, push)
+    const glide = Math.hypot(v.x, v.z)
+    if (along.lengthSq() > 0.36 && push > -0.2 && glide > 7 && !a.ground) {
+      // Glancing contact: carry the speed sideways along the facade.
       a.wall = n
+      a.wallRun = 'side'
+      along.normalize()
+      const pace = v.dot(along)
+      v.addScaledVector(along, Math.max(0, Math.min(27 - pace, 26 * dt)))
+      v.y = MathUtils.damp(Math.max(v.y, -3), 3.2 + push * 9, 5, dt)
+      v.addScaledVector(n, -0.6)
+      a.dashes = a.spare
+    } else if (push > 0.32) {
+      a.wall = n
+      a.wallRun = 'up'
       v.y = Math.max(v.y, Math.min(25, 12 + speed * 0.62))
+      // Hop the parapet with enough speed to clear it.
       if (p.y > b.hi[1] - 0.55) v.addScaledVector(n, -6)
       a.ground = false
+      a.dashes = a.spare
     }
   }
+  if (a.wall && !before) event('wall')
+}
+
+function swing(a, f, r) {
+  // Reward letting go on the way up, past the bottom of the arc.
+  const { rope, v, p } = a
+  const over = p.clone().sub(rope.point)
+  const passed = over.dot(f) / Math.max(1, -over.y)
+  return rope.age > 0.34 && !rope.overhead && v.y > 2 && v.y < 24 && passed > -0.42 && v.dot(f) > 15
 }
 
 export function advance(a, keys, boxes, dt, event = () => {}) {
   const { p, v } = a,
     f = forward(keys.yaw),
     r = right(keys.yaw)
-  const wish = f.clone().multiplyScalar(keys.z).addScaledVector(r, keys.x).normalize()
-  for (const prop of ['hit', 'grace', 'delay', 'blade', 'fire', 'land']) a[prop] = Math.max(0, a[prop] - dt)
-  if (!a.grace) a.hp = Math.min(100, a.hp + dt * 6)
+  const wish = f.clone().multiplyScalar(keys.z).addScaledVector(r, keys.x)
+  if (wish.lengthSq() > 1) wish.normalize()
+  for (const prop of [
+    'hit',
+    'grace',
+    'delay',
+    'blade',
+    'fire',
+    'land',
+    'leap',
+    'dash',
+    'evade',
+    'flip',
+    'launch',
+  ])
+    a[prop] = Math.max(0, a[prop] - dt)
+  if (!a.grace && a.hp > 0) a.hp = Math.min(100, a.hp + dt * a.regen)
   a.coyote = a.ground ? 0.115 : Math.max(0, a.coyote - dt)
-  if (!keys.swing) detach(a)
+  a.air = a.ground ? 0 : a.air + dt
+  a.peak = a.ground || a.rope || a.wall ? p.y : Math.max(a.peak, p.y)
   if (keys.jump) {
-    if (a.rope) {
-      detach(a, true)
-      v.addScaledVector(f, 5)
-      event('leap')
-    } else if (a.wall) {
-      v.addScaledVector(a.wall, 15)
-      v.y = 19
-      event('leap')
-    } else if (a.coyote) {
-      v.y = 16
-      a.ground = false
-      a.coyote = 0
-      event('leap')
-    }
+    // Remember an early press for a moment, so landings and catches feel fair.
+    a.leap = 0.13
     keys.jump = false
   }
-  if (!a.rope && keys.swing && !a.delay) {
+
+  if (a.zip) {
+    const { zip } = a
+    zip.t += dt
+    if (a.leap) {
+      zip.boost = true
+      a.leap = 0
+    }
+    if (zip.track) zip.to.copy(zip.track())
+    const u = Math.min(1, zip.t / zip.time),
+      k = u * u * (3 - 2 * u)
+    const next = zip.from.clone().lerp(zip.to, k)
+    next.y += Math.sin(u * Math.PI) * zip.arc
+    v.copy(next).sub(p).divideScalar(dt).clampLength(0, 58)
+    p.copy(next)
+    a.ground = false
+    a.wall = null
+    if (u === 1) {
+      const heading = zip.to.clone().sub(zip.from).setY(0).normalize()
+      if (zip.strike) v.copy(heading).multiplyScalar(4).setY(5)
+      else if (zip.boost) {
+        // Push off the ledge as the line goes slack.
+        v.copy(heading).multiplyScalar(27).setY(15.5)
+        a.flip = 0.62
+        event('perfect')
+      } else v.set(0, -1, 0)
+      const done = zip.done
+      a.zip = null
+      a.delay = 0.08
+      a.dashes = a.spare
+      done?.()
+    }
+    return
+  }
+
+  const good = a.rope && swing(a, f, r)
+  if (!keys.swing && a.rope) {
+    detach(a)
+    if (good) {
+      v.addScaledVector(f, 5.5)
+      v.y += 3.2
+      a.launch = 0.5
+      event('perfect')
+    }
+  }
+  if (a.leap) {
+    if (a.rope) {
+      detach(a, true)
+      v.addScaledVector(f, good ? 9 : 5)
+      a.flip = 0.66
+      a.leap = 0
+      if (good) a.launch = 0.5
+      event(good ? 'perfect' : 'leap')
+    } else if (a.wall) {
+      v.addScaledVector(a.wall, 13)
+      if (a.wallRun === 'side') v.addScaledVector(f, 4)
+      v.y = 19
+      a.leap = 0
+      a.flip = 0.5
+      event('leap')
+    } else if (a.coyote) {
+      v.y = a.wade ? 12 : 16
+      a.ground = false
+      a.coyote = a.leap = 0
+      event('leap')
+    }
+  }
+  if (keys.dash) {
+    keys.dash = false
+    if (!a.dash && (a.ground || a.dashes > 0) && !a.slam) {
+      // Both dispensers vent at once. The reaction shoves the suit sideways.
+      const d = wish.lengthSq() > 0.01 ? wish.clone().normalize() : f.clone()
+      const pace = Math.max(0, v.dot(d))
+      if (!a.ground) a.dashes--
+      if (a.rope) a.rope = null
+      v.copy(d.multiplyScalar(Math.max(a.ground ? 25 : 30, pace + 8))).setY(
+        a.ground ? 1.5 : Math.max(4.5, v.y * 0.35)
+      )
+      a.dash = 0.52
+      a.evade = 0.3
+      event('dash')
+    }
+  }
+  if (keys.slam) {
+    keys.slam = false
+    if (!a.ground && !a.slam && !a.wade && p.y > groundAt(p.x, p.z) + 3) {
+      a.rope = null
+      a.slam = 1
+      v.set(v.x * 0.35, -30, v.z * 0.35)
+      event('dive')
+    }
+  }
+  if (!a.rope && keys.swing && !a.delay && !a.slam) {
     const hit = anchor(boxes, p, keys.yaw, keys.pitch, -a.hand)
     if (hit) {
       a.hand = -a.hand
@@ -224,8 +516,12 @@ export function advance(a, keys, boxes, dt, event = () => {}) {
         v.addScaledVector(r, clamp(hit.point.clone().sub(p).dot(r) * 0.42, -9, 9))
       }
       if (v.dot(f) < 17) v.addScaledVector(f, Math.min(13, 17 - v.dot(f)))
+      // A dive turns into forward speed as the line comes taut.
+      if (v.y < -16) v.addScaledVector(f, Math.min(9, (-v.y - 16) * 0.42))
       a.ground = false
       a.coyote = 0
+      a.flip = 0
+      a.dashes = a.spare
       event('catch')
     } else a.delay = 0.075
   }
@@ -238,17 +534,20 @@ export function advance(a, keys, boxes, dt, event = () => {}) {
     // A rope transmits tension only. Reel smoothly for street clearance.
     const reel = clamp(3.4 + (13 - p.y) * 0.74, 3.4, 14)
     line.length = Math.max(5, Math.min(line.length, dist + 0.65) - reel * dt)
-    v.y -= 26 * dt
+    v.y -= 27 * dt
     const pump = wish.lengthSq() ? wish : f
-    v.addScaledVector(pump, dt * (v.dot(pump) < 31 ? 22 : 8))
+    v.addScaledVector(pump, dt * (v.dot(pump) < 33 ? 23 : 9))
     v.addScaledVector(r, -v.dot(r) * dt * 2.1)
+    // Lean into a corner. The view leads and the arc follows.
+    v.addScaledVector(r, keys.x * dt * 15)
     if (dist >= line.length - 0.1) {
       const radialSpeed = v.dot(radial)
       if (radialSpeed > -reel) {
         v.addScaledVector(radial, -reel - radialSpeed)
         // Shoulder steering redirects part of the sideways pull up the arc.
         const lateral = v.dot(r)
-        const steer = clamp(lateral, -9, 9) - lateral
+        const reach = 9 + 7 * Math.abs(keys.x)
+        const steer = clamp(lateral, -reach, reach) - lateral
         if (Math.abs(steer) > 0 && radial.y < -0.18) {
           v.addScaledVector(r, steer)
           v.y -= (steer * r.dot(radial)) / radial.y
@@ -256,29 +555,48 @@ export function advance(a, keys, boxes, dt, event = () => {}) {
       }
     }
     if (p.y < 5 && v.y < 2) v.y += dt * 48
+  } else if (a.slam) {
+    v.x *= 1 - 3 * dt
+    v.z *= 1 - 3 * dt
+    v.y = Math.max(-66, v.y - 150 * dt)
   } else if (a.ground) {
     const speed = Math.hypot(v.x, v.z)
-    const goal = wish.multiplyScalar(Math.max(12, speed - 19 * dt))
+    const top = a.wade ? 5.5 : keys.dive ? 20 : 12
+    const goal = wish.multiplyScalar(Math.max(top, speed - (a.wade ? 60 : 19) * dt))
     v.x = MathUtils.damp(v.x, goal.x, 12, dt)
     v.z = MathUtils.damp(v.z, goal.z, 12, dt)
     v.y -= 32 * dt
   } else {
-    v.y -= (keys.dive ? 73 : 28) * dt
+    const floaty = a.launch && !keys.dive ? 0.62 : 1
+    v.y -= (keys.dive ? 73 : 28) * floaty * dt
     if (wish.lengthSq()) {
       v.addScaledVector(wish, dt * (v.dot(wish) < 14 ? 23 : 4))
       const lateral = wish.clone().cross(UP)
       v.addScaledVector(lateral, -v.dot(lateral) * dt * 1.6)
+      // Bank the flight path towards the view without losing any speed.
+      const flat = Math.hypot(v.x, v.z)
+      if (keys.z > 0 && flat > 12) {
+        const now = Math.atan2(v.x, -v.z)
+        const turn = Math.atan2(Math.sin(keys.yaw - now), Math.cos(keys.yaw - now))
+        const heading = now + clamp(turn, -1.7 * dt, 1.7 * dt)
+        v.x = Math.sin(heading) * flat
+        v.z = -Math.cos(heading) * flat
+      }
     }
   }
-  v.clampLength(0, keys.dive ? 52 : 43)
+  // Air resistance builds towards terminal speed instead of a hard stop.
+  const speed = v.length(),
+    cruise = keys.dive || a.slam ? 58 : 45
+  if (speed > cruise) v.multiplyScalar(1 - Math.min(0.5, (speed - cruise) * 0.055 * dt * 4))
+  v.clampLength(0, a.slam ? 68 : 62)
   p.addScaledVector(v, dt)
   if (line) {
     const delta = p.clone().sub(line.point),
       d = delta.length()
     if (d > line.length) p.addScaledVector(delta, (line.length - d) / d)
   }
-  collide(a, boxes, wish, dt)
-  if (line) {
+  collide(a, boxes, wish, dt, event)
+  if (line && a.rope) {
     const offset = line.point.clone().sub(p),
       d = offset.length()
     const blocked = ray(boxes, p, offset.clone().normalize(), d - 0.08)

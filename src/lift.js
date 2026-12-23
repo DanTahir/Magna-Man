@@ -54,6 +54,7 @@ export function lifts(city, audio) {
     if (trip.age > 0.24 && !trip.moved) {
       const { x, y, z, yaw } = trip.dest
       a.p.set(x, y, z)
+      a.zip = a.rope = null
       a.v.set(0, 0, 0)
       a.hit = a.land = a.fire = a.blade = 0
       a.wall = null
@@ -85,5 +86,10 @@ export function lifts(city, audio) {
     title.textContent = text
     panel.querySelectorAll('span').forEach((label, i) => label.classList.toggle('current', i === tier))
   }
-  return { request, travel, reset, update }
+  // True when F should open the passage instead of throwing a line.
+  const gateHere = (a) => {
+    const here = landing(a)
+    return !!(trip || (here?.lift && here.m.gate))
+  }
+  return { request, travel, reset, update, gate: gateHere }
 }

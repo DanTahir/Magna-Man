@@ -1,5 +1,6 @@
 import { commerce } from './levels.js'
 import { solid } from './motion.js'
+import { reshape } from './forms.js'
 export function rng(seed) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 }
@@ -19,6 +20,7 @@ export function layout() {
     { x: 78, z: 78 },
     { x: -78, z: -26 },
     { x: 130, z: 130 },
+    { x: 130, z: -182 },
   ]
   for (let i = -6; i < 6; i++)
     for (let j = -6; j < 6; j++) {
@@ -70,5 +72,6 @@ export function layout() {
   // Two elevated rapid transit lines.
   add(-156, 0, 5.5, 648, 1.7, 13, false)
   add(0, -156, 648, 5.5, 1.7, 17, false)
-  return { towers, decks, boxes, plazas, ...commerce(towers, boxes, plazas) }
+  const city = { towers, decks, boxes, plazas, ...commerce(towers, boxes, plazas) }
+  return reshape(city, rng(2089))
 }

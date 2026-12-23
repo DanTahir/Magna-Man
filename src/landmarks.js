@@ -35,7 +35,8 @@ export function crown(place, city, b) {
   if (slot === '-26,26' || slot === '130,-78' || (top < 60 && !avenue.has(slot))) return
   const u = (x + 286) / 52,
     v = (z + 286) / 52
-  const key = (Math.imul(u + 97, 73856093) ^ Math.imul(v + 71, 19349663) ^ Math.imul(top, 83492791)) >>> 0
+  const key =
+    (Math.imul(u + 97, 73856093) ^ Math.imul(v + 71, 19349663) ^ Math.imul(Math.round(top), 83492791)) >>> 0
   const [name, requested, quarter, dx = 0, dz = 0] = avenue.get(slot) || [
     /* Stagger rows so adjacent rooftops have different silhouettes. */
     styles[(u + 2 * v) % styles.length],

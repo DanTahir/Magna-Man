@@ -5,6 +5,9 @@ import { existsSync, mkdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
 const live = process.argv.includes('--live')
+// SLOW=25 VIEW=480x300 lets a machine without a graphics card run the same checks.
+const slow = Number(process.env.SLOW || 1)
+const [width, height] = (process.env.VIEW || '1440x900').split('x').map(Number)
 const server = live ? null : await createServer({ server: { host: '127.0.0.1', port: 5198 } })
 await server?.listen()
 const url = live ? 'https://dantahir.github.io/Magna-Man/' : server.resolvedUrls.local[0]
@@ -16,7 +19,8 @@ const browser = await chromium.launch({
   args: ['--enable-unsafe-swiftshader', '--no-first-run'],
 })
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const page = await browser.newPage({ viewport: { width, height } })
+  page.setDefaultTimeout(30000 * slow)
   const errors = []
   page.on('pageerror', (e) => {
     errors.push(e.message)
@@ -36,7 +40,7 @@ try {
   await page.screenshot({ path: 'test-output/title.png' })
   await page.click('#showroom')
   assert.equal(await page.textContent('#modelName'), 'APEX R')
-  for (const subject of ['car', 'touring', 'hero', 'merc', 'courier', 'local']) {
+  for (const subject of ['car', 'touring', 'hero', 'merc', 'courier', 'local', 'kestrel', 'wasp', 'warden']) {
     await page.waitForTimeout(200)
     await page.screenshot({ path: 'test-output/' + subject + '.png' })
     if (subject === 'car') {
@@ -79,7 +83,7 @@ try {
   await page.keyboard.down('w')
   await page.mouse.down({ button: 'right' })
   await page.waitForFunction(() => document.getElementById('line').textContent === 'LINKED', null, {
-    timeout: 5000,
+    timeout: 5000 * slow,
   })
   await frames(10)
   await page.screenshot({ path: 'test-output/swing.png' })
@@ -117,13 +121,13 @@ try {
           document.querySelector('#lift .current')?.textContent.includes(n) &&
           document.querySelector('#liftFade').hidden,
         name,
-        { timeout: 6000 }
+        { timeout: 6000 * slow }
       )
       await frames(10)
       await page.screenshot({ path: 'test-output/' + label + '-market-' + key + '.png' })
     }
     await page.keyboard.down('w')
-    await page.waitForSelector('#lift', { state: 'hidden', timeout: 4000 })
+    await page.waitForSelector('#lift', { state: 'hidden', timeout: 4000 * slow })
     await page.keyboard.up('w')
     await page.keyboard.press('1')
     await frames(20)
@@ -148,7 +152,7 @@ try {
     await page.waitForFunction(
       () => document.querySelector('#liftFade').hidden && document.querySelector('#lift').hidden,
       null,
-      { timeout: 4000 }
+      { timeout: 4000 * slow }
     )
     await frames(6)
     await page.screenshot({ path: 'test-output/' + label + '-entrance.png' })
@@ -161,7 +165,7 @@ try {
       await page.waitForFunction(
         (name) => document.querySelector('.objective small').textContent.includes(name),
         loc,
-        { timeout: 7000 }
+        { timeout: 7000 * slow }
       )
       await frames(swing ? 6 : 15)
       await page.screenshot({ path: 'test-output/' + label + '-passage-' + step + '.png' })
@@ -202,21 +206,21 @@ try {
   if (existsSync('dist/Magna-Man.html')) {
     await page.context().setOffline(true)
     await page.goto(pathToFileURL('dist/Magna-Man.html').href)
-    await page.waitForSelector('#start:enabled', { timeout: 20000 })
+    await page.waitForSelector('#start:enabled', { timeout: 20000 * slow })
     await toggleVersions('offline')
     await visitMarkets('offline')
     await visitPassage('offline')
     await page.click('#start')
     await page.keyboard.down('d')
     await page.waitForFunction(() => Number(document.getElementById('hp').textContent) < 100, null, {
-      timeout: 6000,
+      timeout: 6000 * slow,
     })
     await page.keyboard.up('d')
     await frames(8)
     await page.screenshot({ path: 'test-output/street.png' })
     await page.mouse.down({ button: 'right' })
     await page.waitForFunction(() => document.getElementById('line').textContent === 'LINKED', null, {
-      timeout: 4000,
+      timeout: 4000 * slow,
     })
     await page.mouse.up({ button: 'right' })
     console.log('Offline load, street landing and street launch passed')

@@ -1,88 +1,545 @@
 import * as T from 'three'
-import { ray, clamp, forward } from './motion.js'
+import { ray, clamp, forward, press } from './motion.js'
 import { walk, wrist } from './actors.js'
 import { stretch } from './effects.js'
 
 const V = T.Vector3
-const sites = [
+const UP = new V(0, 1, 0)
+export const sites = [
   [0, 21, -78],
   [-52, 0, -52],
   [130, 34, -78],
 ]
-const palette = [0xff3457, 0xffc65b]
-export function combat(scene, models, boxes, fx, sound, notify) {
+const palette = [0xff3457, 0xffc65b, 0x6fe9ff]
+// Rules for each opponent. Ranges are metres and times are seconds.
+export const roster = {
+  rifle: { hp: 6, pace: 3.1, sight: 59, damage: 7, rest: 1.9, points: 100 },
+  lancer: { hp: 6, pace: 9.2, sight: 46, damage: 15, rest: 1.5, points: 140 },
+  heavy: { hp: 22, pace: 1.9, sight: 52, damage: 5, rest: 3.2, scale: 1.24, points: 320 },
+  sniper: { hp: 4, pace: 1.2, sight: 118, damage: 24, rest: 2.6, points: 180 },
+  drone: { hp: 3, pace: 11, sight: 70, damage: 6, rest: 2.1, points: 90, flying: true },
+  core: { hp: 12, pace: 0, sight: 0, damage: 0, rest: 9, points: 400, fixed: true },
+}
+const coats = { rifle: 0xfff0d8, lancer: 0x98c9ff, heavy: 0xb9b28a, sniper: 0x7c6f94 }
+
+export function combat(scene, models, boxes, fx, sound, notify, react = () => {}) {
   const foes = [],
-    tracers = []
+    tracers = [],
+    spare = {}
   const shape = new T.CylinderGeometry(1, 1, 1, 6)
-  const mats = palette.map((color) => new T.MeshBasicMaterial({ color }))
-  function tracer(from, to, enemy = false) {
+  const mats = palette.map(
+    (color) => new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(2.4) })
+  )
+  const sightline = new T.MeshBasicMaterial({
+    color: 0xff2030,
+    transparent: true,
+    opacity: 0.6,
+    depthWrite: false,
+  })
+
+  function tracer(
+    from,
+    to,
+    { enemy = false, speed = 36, damage = 7, owner = null, size = 1, returned = false } = {}
+  ) {
     let entry = tracers.find((t) => t.life <= 0)
     if (!entry) {
       const mesh = new T.Mesh(shape, mats[0])
+      mesh.frustumCulled = false
       scene.add(mesh)
       entry = { mesh }
       tracers.push(entry)
     }
     entry.mesh.visible = true
-    entry.mesh.material = mats[+enemy]
-    entry.life = enemy ? 1.95 : 0.083
-    entry.enemy = enemy
+    entry.mesh.material = returned ? mats[2] : mats[+enemy]
+    entry.life = enemy || returned ? 120 / speed : 0.083
+    Object.assign(entry, { enemy, speed, damage, owner, size, returned, passed: false })
     entry.dir = to.clone().sub(from).normalize()
     entry.p = from.clone()
-    if (!enemy) stretch(entry.mesh, from, to, 0.028)
+    if (!enemy && !returned) stretch(entry.mesh, from, to, 0.028)
     else stretch(entry.mesh, from, from.clone().add(entry.dir), 0.084)
   }
-  for (const [team, site] of sites.entries())
-    for (let i = 0; i < 4; i++) {
-      const obj = models.actor('merc', [0xfff0d8, 0x98c9ff, 0xff7367][team])
-      const home = new V(...site).add(new V((i - 1.5) * 3, 1, i % 2 ? 1.5 : -1.5))
-      scene.add(obj)
-      foes.push({ obj, home, team, i, point: new V() })
+
+  // Kit-built gear turns one mercenary rig into four recognizable threats.
+  function gear(obj, type) {
+    const kit = models.gear
+    const j = obj.j
+    if (!kit || !j) return
+    const add = (name, parent, x, y, z, k = 1, rx = 0, ry = 0) => {
+      if (!parent || !kit[name]) return null
+      const m = kit[name]()
+      m.position.set(x, y, z)
+      m.rotation.set(rx, ry, 0)
+      m.scale.setScalar(k)
+      parent.add(m)
+      return m
     }
+    if (type === 'heavy') {
+      obj.shield = add('Shield', j.aim, -0.2, -0.42, -0.6, 0.92)
+      add('Minigun', j.aim, 0.2, -0.06, -0.2, 1.05)
+      add('Pack', j.body, 0, 0.36, 0.24)
+      for (const s of [-1, 1]) add('Pauldron', j.body, s * 0.27, 0.5, 0, 1, 0, s < 0 ? Math.PI : 0)
+    }
+    if (type === 'sniper') add('Longrifle', j.aim, 0.11, 0.02, -0.3, 1.1)
+    if (type === 'lancer') {
+      add('Baton', j.aim, 0.16, -0.02, -0.42, 1, -1.05)
+      add('Pack', j.body, 0, 0.38, 0.2, 0.62)
+    }
+  }
+  function body(type) {
+    const stack = (spare[type] ??= [])
+    if (stack.length) return stack.pop()
+    let obj
+    if (type === 'drone' && models.drone) obj = models.drone()
+    else if (type === 'core') obj = models.core?.() ?? new T.Group()
+    else {
+      obj = models.actor('merc', coats[type] ?? coats.rifle)
+      gear(obj, type)
+    }
+    scene.add(obj)
+    return obj
+  }
+
+  const lock = new T.Mesh(shape, sightline)
+  lock.visible = false
+  scene.add(lock)
+
   let target = null,
     teams,
-    finished
-  function reset() {
-    for (const e of foes) {
-      e.point.copy(e.home)
-      e.obj.visible = true
-      e.hp = 3
-      e.cool = 0.9 + 0.37 * e.i
-      e.flash = 0
-      e.alert = 0
-      e.obj.position.copy(e.point).y--
+    finished,
+    combo = 0,
+    lastSwing = -9,
+    now = 0
+
+  // Stand on the piece of city below, and stay a stride inside its edges.
+  function footing(p) {
+    let best = null
+    for (const b of boxes) {
+      if (b.velocity || Math.abs(b.hi[1] - (p.y - 1)) > 0.6) continue
+      if (press(b, p, 0).depth > 0 && (!best || b.w * b.d > best.w * best.d)) best = b
     }
-    for (const e of tracers) {
-      e.life = 0
-      e.mesh.visible = false
+    if (!best) return { x: p.x, z: p.z, half: 9, depth: 9 }
+    const inset = best.r || best.turn !== undefined ? 0.62 : 1
+    return {
+      x: best.x,
+      z: best.z,
+      half: Math.max(0.6, (best.w / 2) * inset - 1),
+      depth: Math.max(0.6, (best.d / 2) * inset - 1),
     }
-    teams = [4, 4, 4]
-    finished = false
+  }
+  function spawn(type, x, y, z, { team = 3, i = foes.length, area, hidden = false, hp, follow } = {}) {
+    const rules = roster[type]
+    const obj = body(type)
+    const home = new V(x, y + (rules.flying || rules.fixed ? 0 : 1), z)
+    const e = {
+      type,
+      rules,
+      obj,
+      home,
+      team,
+      i,
+      follow,
+      area: area ?? (rules.flying || rules.fixed ? null : footing(home)),
+      point: home.clone(),
+      v: new V(),
+      hp: hp ?? rules.hp,
+      cool: 0.9 + 0.37 * (i % 4),
+      flash: 0,
+      alert: 0,
+      stagger: 0,
+      windup: 0,
+      burst: 0,
+      down: 0,
+      spin: new V(),
+      guard: type === 'heavy',
+      aim: new V(),
+    }
+    e.max = e.hp
+    obj.visible = !hidden
+    obj.scale?.setScalar(rules.scale ?? 1)
+    obj.rotation.set(0, 0, 0)
+    if (obj.shield) obj.shield.visible = true
+    obj.position.copy(e.point)
+    if (!rules.flying && !rules.fixed) obj.position.y--
+    foes.push(e)
+    return e
+  }
+  function retire(e) {
+    e.obj.visible = false
+    const at = foes.indexOf(e)
+    if (at >= 0) foes.splice(at, 1)
+    if (e.type !== 'core' || !e.follow) (spare[e.type] ??= []).push(e.obj)
+  }
+  function clear() {
+    for (const e of [...foes]) retire(e)
+    for (const t of tracers) {
+      t.life = 0
+      t.mesh.visible = false
+    }
+    lock.visible = false
     target = null
   }
-  function hit(e, n) {
+  // The opening contract. Later chapters bring their own squads.
+  function reset(opening = true) {
+    clear()
+    combo = 0
+    lastSwing = -9
+    teams = opening ? [4, 4, 4] : [0, 0, 0]
+    finished = !opening
+    if (!opening) return
+    const squads = [
+      ['rifle', 'rifle', 'rifle', 'lancer'],
+      ['rifle', 'lancer', 'rifle', 'drone'],
+      ['rifle', 'sniper', 'heavy', 'rifle'],
+    ]
+    for (const [team, site] of sites.entries())
+      squads[team].forEach((type, i) =>
+        spawn(
+          type,
+          site[0] + (i - 1.5) * 3,
+          site[1] + (type === 'drone' ? 6 : 0),
+          site[2] + (i % 2 ? 1.5 : -1.5),
+          {
+            team,
+            i,
+            area: { x: site[0], z: site[2], half: [8.3, 6, 10][team], depth: [2.65, 6, 10][team] },
+          }
+        )
+      )
+  }
+
+  function fall(e, push, spin = 1) {
+    e.down = 0.001
+    e.v.copy(push)
+    e.spin.set((Math.random() - 0.4) * 9 * spin, (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 6 * spin)
+  }
+  function hit(e, n, push = new V(), how = 'dust') {
+    if (e.hp <= 0) return false
+    if (e.guard && how === 'dust') {
+      // Rounds spark off the riot shield unless they come from the side.
+      const face = new V(-Math.sin(e.obj.rotation.y), 0, -Math.cos(e.obj.rotation.y))
+      if (push.lengthSq() && face.dot(push.clone().normalize()) < -0.3) {
+        fx.burst(e.point.clone().addScaledVector(face, 0.8), 0xffe0a0, 7, 5, 0.18)
+        sound('ping')
+        return false
+      }
+    }
     e.hp -= n
     e.flash = 0.14
-    fx.burst(e.point, 0xff8438, 16, 7, 0.28)
-    if (e.hp > 0) return
-    e.obj.visible = false
-    fx.burst(e.point, 0xf9c070, 54, 10, 0.46)
-    teams[e.team]--
-    if (!teams[e.team]) {
-      if (!teams.some(Boolean)) finished = true
-      else notify('Team 0' + (e.team + 1) + ' eliminated')
+    e.alert = 4
+    if (how !== 'dust' && !e.rules.fixed) {
+      e.stagger = Math.max(e.stagger, e.type === 'heavy' ? 0.35 : 0.7)
+      e.windup = e.burst = 0
+      e.v.add(push)
+    }
+    fx.burst(e.point, 0xff8438, how === 'dust' ? 12 : 26, 7, 0.28)
+    react('hit', { e, n, how })
+    if (e.hp > 0) return false
+    e.hp = 0
+    if (e.type === 'core') {
+      fx.burst(e.point, 0xff5a4a, 90, 16, 0.8)
+      e.obj.visible = false
+      e.down = 3
+    } else fall(e, push.lengthSq() > 4 ? push.clone().setY(Math.max(3.5, push.y)) : new V(0, 4, 0))
+    if (e.type === 'drone') fx.burst(e.point, 0x7fe0ff, 40, 9, 0.5)
+    if (e.team < 3) {
+      teams[e.team]--
+      if (!teams[e.team]) {
+        if (!teams.some(Boolean)) finished = true
+        else notify('Team 0' + (e.team + 1) + ' eliminated')
+      }
     }
     sound('down')
+    react('kill', { e, how })
+    return true
   }
+  // The landing itself moves the iron: everything in contact with it jumps.
+  function shock(center, radius = 8.5, power = 7) {
+    let count = 0
+    for (const e of [...foes]) {
+      if (e.hp <= 0) continue
+      const d = e.point.clone().sub(center)
+      const range = d.length()
+      if (range > radius || Math.abs(d.y) > 4) continue
+      if (e.guard) unshield(e)
+      hit(e, power * (1 - range / (radius * 1.7)), d.setY(0).normalize().multiplyScalar(6).setY(9), 'slam')
+      count++
+    }
+    return count
+  }
+  function unshield(e) {
+    if (!e.guard) return
+    e.guard = false
+    e.stagger = 1.8
+    if (e.obj.shield) e.obj.shield.visible = false
+    fx.burst(e.point, 0xc8c090, 40, 9, 0.6)
+    react('disarm', { e })
+  }
+  // A line fixed to armour pulls both ways. Heavier targets lose the shield.
+  function strike(a, e) {
+    if (e.hp <= 0) return
+    const away = e.point
+      .clone()
+      .sub(a.zip?.from ?? a.p)
+      .setY(0)
+      .normalize()
+    a.blade = 0.34
+    a.swing = 2
+    lastSwing = now
+    combo = 2
+    sound('blade')
+    if (e.guard) unshield(e)
+    hit(e, e.type === 'core' ? 6 : 5, away.multiplyScalar(9).setY(8.5), 'strike')
+  }
+
+  function hurt(a, damage, dir, source) {
+    if (a.evade > 0) {
+      if (a.evade > 0.1) react('dodge', { source })
+      return false
+    }
+    if (a.zip) return false
+    // The suit cushions the hit, but the transmitted impulse still hurts.
+    a.hp = Math.max(0, a.hp - damage)
+    a.hit = 0.32
+    a.grace = 5
+    a.v.addScaledVector(dir, 2 + damage * 0.16)
+    fx.burst(a.p, 0xff4830, 27, 9, 0.28)
+    sound('hurt')
+    react('hurt', { damage, dir })
+    return true
+  }
+
+  const face = (e, delta, dt) => {
+    const want = Math.atan2(-delta.x, -delta.z)
+    const turn = Math.atan2(Math.sin(want - e.obj.rotation.y), Math.cos(want - e.obj.rotation.y))
+    // The breacher turns slowly enough to be flanked.
+    e.obj.rotation.y += e.type === 'heavy' ? clamp(turn, -1.5 * dt, 1.5 * dt) : turn
+  }
+  function floorBelow(p) {
+    const hit = ray(boxes, p, new V(0, -1, 0), 60)
+    return hit ? hit.point.y : 0
+  }
+  function ragdoll(e, dt) {
+    e.down += dt
+    if (e.type === 'core') {
+      if (e.down > 3.2) retire(e)
+      return
+    }
+    e.v.y -= 24 * dt
+    e.point.addScaledVector(e.v, dt)
+    const floor = floorBelow(e.point.clone().setY(e.point.y + 0.6))
+    const rest = e.type === 'drone' ? 0.2 : 0.42
+    if (e.point.y < floor + rest) {
+      e.point.y = floor + rest
+      if (e.v.y < -6) fx.burst(e.point, 0x9a938c, 10, 3, 0.4)
+      e.v.set(e.v.x * 0.55, Math.max(0, -e.v.y * 0.24), e.v.z * 0.55)
+      e.spin.multiplyScalar(0.42)
+      // Settle flat on the back or chest.
+      const flat = Math.round((e.obj.rotation.x - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2
+      e.obj.rotation.x = T.MathUtils.damp(e.obj.rotation.x, flat, 9, dt)
+      e.obj.rotation.z = T.MathUtils.damp(e.obj.rotation.z, 0, 7, dt)
+    } else {
+      e.obj.rotation.x += e.spin.x * dt
+      e.obj.rotation.z += e.spin.z * dt
+    }
+    e.obj.rotation.y += e.spin.y * dt * 0.4
+    const pelvis = e.type === 'drone' ? 0 : 0.95
+    e.obj.position.copy(e.point).sub(new V(0, pelvis, 0).applyQuaternion(e.obj.quaternion))
+    if (e.obj.j) walk(e.obj, now * 14 + e.i, clamp(e.v.length() * 0.05, 0.02, 0.5))
+    if (e.down > 2.1) {
+      const k = clamp((e.down - 2.1) / 0.5, 0, 1)
+      if (Math.random() < 0.7) fx.burst(e.point, 0xd2503c, 5, 2.2, 0.7)
+      e.obj.scale?.setScalar((e.rules.scale ?? 1) * (1 - k * 0.98))
+      if (k === 1) retire(e)
+    }
+  }
+
+  function think(e, a, dt, t, from, threats) {
+    const { rules } = e
+    const delta = a.p.clone().sub(e.point),
+      dist = delta.length()
+    e.flash = Math.max(0, e.flash - dt)
+    if (rules.fixed) {
+      if (e.follow) e.point.copy(e.follow())
+      e.obj.position?.copy(e.point)
+      e.obj.scale?.setScalar(1 + 0.5 * e.flash + 0.05 * Math.sin(t * 5 + e.i))
+      return
+    }
+    const busy = e.stagger > 0
+    e.stagger = Math.max(0, e.stagger - dt)
+    e.cool -= dt
+    const sees = dist < rules.sight && !ray(boxes, e.point, delta.clone().normalize(), dist - 0.05)
+    e.alert = sees ? 3 : Math.max(0, e.alert - dt)
+    const ready = sees && !busy && a.hp > 0
+
+    if (rules.flying) {
+      const orbit = t * 0.5 + e.i * 1.57
+      const goal = e.alert
+        ? a.p
+            .clone()
+            .add(new V(Math.cos(orbit) * 12, 4.5 + Math.sin(t * 1.3 + e.i) * 1.6, Math.sin(orbit) * 12))
+        : e.home
+            .clone()
+            .add(new V(Math.sin(t * 0.5 + e.i) * 4, Math.sin(t + e.i), Math.cos(t * 0.4 + e.i) * 4))
+      const wanted = goal.sub(e.point).clampLength(0, rules.pace)
+      e.v.lerp(wanted, 1 - Math.exp(-dt * (busy ? 0.6 : 2.4)))
+      const step = e.v.length() * dt
+      if (step > 1e-4 && ray(boxes, e.point, e.v.clone().normalize(), step + 0.7))
+        e.v.multiplyScalar(-0.4).add(new V(0, 2, 0))
+      e.point.addScaledVector(e.v, dt)
+      e.obj.position.copy(e.point)
+      face(e, delta, dt)
+      e.obj.rotation.x = clamp(-e.v.dot(delta.clone().normalize()) * 0.03, -0.35, 0.35) + e.flash * 1.6
+      e.obj.spin?.(dt)
+    } else {
+      const { area } = e
+      const goal = e.home.clone()
+      if (e.type === 'lancer' && e.alert && Math.abs(delta.y) < 4) goal.copy(a.p)
+      else if (e.alert && e.type !== 'sniper') {
+        goal.lerp(a.p, 0.77)
+        goal.x += Math.sin(t * 1.2 + e.i) * 2 + ((e.i % 4) - 1.5) * 2.1
+        goal.z += Math.cos(t + e.i) * 1.2
+      } else goal.x += Math.sin(t * 0.86 + e.i) * 1.65
+      goal.set(
+        clamp(goal.x, area.x - area.half, area.x + area.half),
+        e.home.y,
+        clamp(goal.z, area.z - area.depth, area.z + area.depth)
+      )
+      // Squad mates keep an arm's length apart instead of sharing a corner.
+      for (const o of foes) {
+        if (o === e || o.hp <= 0 || o.rules.flying || o.rules.fixed) continue
+        const gap = e.point.clone().sub(o.point).setY(0)
+        if (gap.lengthSq() < 2.9)
+          goal.addScaledVector(
+            gap.lengthSq() < 0.01 ? gap.set(e.i % 2 ? 1 : -1, 0, 0.3) : gap.normalize(),
+            2.4
+          )
+      }
+      const move = goal.sub(e.point).setY(0)
+      const gap = move.length()
+      if (e.type === 'lancer' && dist < 2.1) move.setScalar(0)
+      const pace = busy || e.windup > 0 ? 0 : e.alert ? rules.pace : 1.4
+      move.clampLength(0, pace * dt)
+      // Knockback is real velocity. A hard enough hit clears the roof edge.
+      e.v.y -= 24 * dt
+      e.point.add(move).addScaledVector(e.v, dt)
+      e.v.x *= Math.exp(-dt * 3.4)
+      e.v.z *= Math.exp(-dt * 3.4)
+      const floor =
+        e.v.lengthSq() > 0.6 || e.air ? floorBelow(e.point.clone().setY(e.point.y + 0.3)) : e.home.y - 1
+      e.air = e.point.y > floor + 1.02
+      if (!e.air) {
+        e.point.y = floor + 1
+        e.v.y = Math.max(0, e.v.y)
+      }
+      if (e.point.y < e.home.y - 9) {
+        react('ringout', { e })
+        hit(e, 99, e.v.clone(), 'fall')
+        return
+      }
+      e.obj.position.copy(e.point)
+      e.obj.position.y -= 1
+      if (!busy) face(e, delta, dt)
+      e.obj.rotation.x = T.MathUtils.damp(e.obj.rotation.x, busy ? 0.42 : e.flash * 1.8, 14, dt)
+      walk(
+        e.obj,
+        t * (e.type === 'lancer' ? 13 : 9) + e.i,
+        Math.min(e.type === 'lancer' ? 0.95 : 0.6, (move.length() / (dt || 1)) * 0.32)
+      )
+      if (e.obj.j?.aim)
+        e.obj.j.aim.rotation.x = clamp(Math.atan2(delta.y - 0.42, Math.hypot(delta.x, delta.z)), -0.58, 0.64)
+      if (gap > 0.1) e.gap = gap
+    }
+
+    const muzzle = () =>
+      e.obj.j?.muzzle?.getWorldPosition(new V()) ??
+      e.point.clone().add(new V(0, rules.flying ? -0.3 : 0.35, 0))
+    const lead = (speed, spread) => {
+      const p = a.p.clone().addScaledVector(a.v, Math.min(0.42, dist / speed) * 0.8)
+      p.x += Math.sin(3 * t + e.i) * spread
+      p.y += Math.cos(1.5 * t + e.i) * spread
+      return p
+    }
+    const shoot = (aim, opts) => {
+      const start = muzzle()
+      tracer(start, aim, { enemy: true, owner: e, damage: rules.damage, ...opts })
+      fx.burst(start, 0xffbe23, 9, 4, 0.22)
+      sound('shot', e.point)
+    }
+    if (e.windup > 0) {
+      e.windup -= dt
+      threats.push({ point: e.point, urgency: clamp(1 - e.windup, 0.2, 1) })
+      if (!ready && e.type !== 'sniper') e.windup = 0
+      if (e.type === 'sniper') {
+        if (e.windup > 0.28) e.aim.lerp(lead(150, 0), 1 - Math.exp(-dt * 7))
+        lock.visible = true
+        const start = muzzle()
+        const path = e.aim.clone().sub(start),
+          stop = ray(boxes, start, path.clone().normalize(), 130)
+        stretch(
+          lock,
+          start,
+          start.clone().addScaledVector(path.normalize(), stop?.dist ?? 130),
+          e.windup > 0.28 ? 0.012 : 0.035
+        )
+      }
+      if (e.windup <= 0) {
+        if (e.type === 'lancer' && dist < 3.5) hurt(a, rules.damage, delta.clone().normalize(), e)
+        if (e.type === 'lancer')
+          fx.burst(e.point.clone().addScaledVector(delta.normalize(), 1.2), 0x7fdcff, 24, 7, 0.25)
+        if (e.type === 'heavy') e.burst = 16
+        if (e.type === 'sniper') {
+          shoot(e.aim.clone(), { speed: 150, size: 1.7 })
+          sound('crack', e.point)
+        }
+        e.cool = rules.rest + 0.13 * (e.i % 4)
+      }
+    } else if (e.burst > 0) {
+      e.tick = (e.tick ?? 0) - dt
+      if (e.tick <= 0) {
+        e.burst--
+        e.tick = e.type === 'heavy' ? 0.085 : 0.12
+        if (ready)
+          shoot(lead(e.type === 'heavy' ? 46 : 40, e.type === 'heavy' ? 0.9 : 0.45), {
+            speed: e.type === 'heavy' ? 46 : 40,
+            damage: e.type === 'heavy' ? 4 : 5,
+          })
+        if (!e.burst) e.cool = rules.rest + 0.13 * (e.i % 4)
+      }
+    } else if (ready && e.cool <= 0) {
+      if (e.type === 'lancer') {
+        if (dist < 3) {
+          e.windup = 0.52
+          sound('charge', e.point)
+        }
+      } else if (e.type === 'heavy') {
+        e.windup = 0.85
+        sound('charge', e.point)
+      } else if (e.type === 'sniper') {
+        e.windup = 1.5
+        e.aim.copy(a.p)
+      } else if (e.type === 'drone') {
+        shoot(lead(26, 0.3), { speed: 26, size: 1.8 })
+        e.cool = rules.rest + 0.2 * (e.i % 4)
+      } else e.burst = 3
+    }
+  }
+
   function update(a, k, hero, camera, dt, t) {
+    now = t
     const dir = camera.getWorldDirection(new V())
     const from = camera.position
-    let error = 0.072
+    const threats = []
+    let error = 0.078
     target = null
-    for (const e of foes) {
+    lock.visible = false
+    for (const e of [...foes]) {
+      if (e.down) {
+        ragdoll(e, dt)
+        continue
+      }
+      think(e, a, dt, t, from, threats)
       if (e.hp <= 0) continue
-      const delta = a.p.clone().sub(e.point),
-        dist = delta.length()
       const s = e.point.clone().sub(from)
       const range = s.length(),
         along = s.dot(dir)
@@ -91,103 +548,172 @@ export function combat(scene, models, boxes, fx, sound, notify) {
         along > 0 &&
         range < 120 &&
         aimError < error &&
-        !ray(boxes, from, e.point.clone().sub(from).normalize(), range - 0.05)
+        !ray(boxes, from, e.point.clone().sub(from).normalize(), range - (e.rules.fixed ? 1.4 : 0.05))
       ) {
         target = e
         error = aimError
       }
-      e.flash = Math.max(0, e.flash - dt)
-      e.cool -= dt
-      const visible = dist < 59 && !ray(boxes, e.point, delta.clone().normalize(), dist - 0.05)
-      e.alert = visible ? 3 : Math.max(0, e.alert - dt)
-      const desired = e.home.clone()
-      if (e.alert) {
-        desired.lerp(a.p, 0.77)
-        desired.x += Math.sin(t * 1.2 + e.i) * 2 + (e.i - 1.5) * 2.1
-        desired.z += Math.cos(t + e.i) * 1.2
-      } else desired.x += Math.sin(t * 0.86 + e.i) * 1.65
-      const [x, , z] = sites[e.team]
-      const half = [8.3, 6, 10][e.team],
-        depth = [2.65, 6, 10][e.team]
-      desired.set(clamp(desired.x, x - half, x + half), e.home.y, clamp(desired.z, z - depth, z + depth))
-      const move = desired.sub(e.point).clampLength(0, (e.alert ? 3.1 : 1.4) * dt)
-      e.point.add(move)
-      e.obj.position.copy(e.point).y--
-      e.obj.rotation.y = Math.atan2(-delta.x, -delta.z)
-      e.obj.rotation.x = e.flash * 1.8
-      walk(e.obj, t * 9 + e.i, Math.min(0.6, (move.length() / (dt || 1)) * 0.32))
-      if (e.obj.j?.aim)
-        e.obj.j.aim.rotation.x = clamp(Math.atan2(delta.y - 0.42, Math.hypot(delta.x, delta.z)), -0.58, 0.64)
-      if (visible && e.cool <= 0) {
-        const start = e.obj.j?.muzzle?.getWorldPosition(new V()) ?? e.point.clone().add(new V(0, 0.35, 0))
-        const dest = a.p.clone().addScaledVector(a.v, Math.min(0.32, dist / 83))
-        dest.x += Math.sin(3 * t + e.i) * 0.4
-        dest.y += Math.cos(1.5 * t + e.i) * 0.47
-        tracer(start, dest, true)
-        fx.burst(start, 0xffbe23, 9, 4, 0.22)
-        e.cool = 1.65 + 0.13 * e.i
-      }
     }
-    if (k.blade && !a.blade) {
+
+    if (k.blade && !a.blade && !a.zip) {
       // The right arm is needed for the sword. Release a right-hand grip first.
       if (a.rope && a.hand === 1) {
         a.rope = null
         a.delay = 0.38
       }
-      a.blade = 0.34
+      combo = t - lastSwing < 0.85 ? (combo + 1) % 3 : 0
+      lastSwing = t
+      a.swing = combo
+      a.blade = combo === 2 ? 0.4 : 0.3
       a.fire = 0
       sound('blade')
       const f = forward(k.yaw)
+      // Step into the nearest opponent ahead, so each cut starts in reach.
+      let prey = null,
+        best = 8
       for (const e of foes) {
         if (e.hp <= 0) continue
         const v = e.point.clone().sub(a.p),
           d = v.length()
-        if (d < 3.95 && v.normalize().dot(f) > -0.28 && !ray(boxes, a.p, v, d - 0.02)) hit(e, 3)
+        const score = d - v.normalize().dot(f) * 3
+        if (d < 8 && v.dot(f) > 0.1 && score < best && !ray(boxes, a.p, v, d - 0.4)) {
+          best = score
+          prey = e
+        }
       }
+      if (prey) {
+        const v = prey.point.clone().sub(a.p),
+          d = v.length()
+        if (d > 2.3) a.v.copy(v.normalize().multiplyScalar(Math.min(36, (d - 1.5) / 0.15)))
+        else a.v.multiplyScalar(0.25)
+        if (!a.ground) a.v.y = Math.max(a.v.y, 2.4)
+        a.chase = 0.15
+      }
+      const reach = prey ? 5.2 : 3.95
+      let struck = 0
+      for (const e of [...foes]) {
+        if (e.hp <= 0) continue
+        const v = e.point.clone().sub(a.p),
+          d = v.length()
+        if (
+          d >= (e === prey ? Math.max(reach, 8) : reach) ||
+          v.normalize().dot(f) <= -0.28 ||
+          ray(boxes, a.p, v, d - 0.4)
+        )
+          continue
+        const last = combo === 2
+        if (e.guard && last) unshield(e)
+        hit(
+          e,
+          last ? 6 : 3,
+          v
+            .setY(0)
+            .normalize()
+            .multiplyScalar(last ? 11 : 3.4)
+            .setY(last ? 7.5 : a.ground ? 1.6 : 4.2),
+          last ? 'finisher' : 'blade'
+        )
+        struck++
+      }
+      if (struck) react('cut', { combo, struck })
     }
-    if (a.blade > 0) fx.burst(hero.j.sword.localToWorld(new V(0, 0, -1.15)), 0xff3855, 5, 2, 0.15)
-    if (k.fire && !a.blade && !a.fire) {
+    if (a.blade > 0) {
+      const tip = hero.j.sword.localToWorld(new V(0, 0, -1.15))
+      fx.burst(tip, 0xff3855, 5, 2, 0.15)
+      // Rounds that touch the moving blade are caught and sent back.
+      if (a.blade > 0.12)
+        for (const shot of tracers) {
+          if (shot.life <= 0 || !shot.enemy || shot.p.distanceTo(a.p) > 2.9) continue
+          shot.life = 0
+          const back = shot.owner?.hp > 0 ? shot.owner.point : shot.p.clone().addScaledVector(shot.dir, -40)
+          tracer(shot.p, back, { speed: 90, damage: 3, returned: true, owner: shot.owner })
+          fx.burst(shot.p, 0x8ff2ff, 14, 6, 0.24)
+          sound('parry')
+          react('parry', {})
+        }
+    }
+
+    if (k.fire && !a.blade && !a.fire && !a.zip) {
       a.fire = 0.126
-      const start = wrist(hero, a.rope ? -a.hand : 1)
+      a.arm = a.rope ? -a.hand : -(a.arm || -1)
+      const start = wrist(hero, a.arm)
       const dest = target
         ? target.point
         : ray(boxes, from, dir, 124)?.point || from.clone().addScaledVector(dir, 124)
       const off = dest.clone().sub(start),
         distance = off.length()
-      const obstruction = ray(boxes, start, off.normalize(), distance - 0.04)
+      const obstruction = ray(boxes, start, off.normalize(), distance - (target?.rules.fixed ? 1.4 : 0.04))
       const end = obstruction?.point || dest
       tracer(start, end)
       sound('fire')
       fx.burst(start, 0xff375d, 6, 4, 0.14)
-      if (target && !obstruction) hit(target, 1)
+      if (target && !obstruction) hit(target, 1, off.clone().multiplyScalar(2), 'dust')
       else fx.burst(end, 0xffaf64, 9, 5, 0.4)
     }
+
     for (const shot of tracers) {
-      if (shot.life <= 0) continue
+      if (shot.life <= 0) {
+        shot.mesh.visible = false
+        continue
+      }
       shot.life -= dt
-      if (shot.enemy) {
-        const length = 36 * dt
+      if (shot.enemy || shot.returned) {
+        const length = shot.speed * dt
         const block = ray(boxes, shot.p, shot.dir, length)
-        const rel = a.p.clone().sub(shot.p)
-        const travel = clamp(rel.dot(shot.dir), 0, length)
-        rel.addScaledVector(shot.dir, -travel)
-        if (rel.length() < 0.84 && (!block || block.dist > travel)) {
-          shot.life = 0
-          // The suit cushions the hit, but the transmitted impulse still hurts.
-          a.hp = Math.max(0, a.hp - 7)
-          a.hit = 0.32
-          a.grace = 5
-          a.v.addScaledVector(shot.dir, 3.1)
-          fx.burst(a.p, 0xff4830, 27, 9, 0.28)
-          sound('hurt')
+        if (shot.enemy) {
+          const rel = a.p.clone().sub(shot.p)
+          const ahead = rel.dot(shot.dir)
+          const miss = rel.clone().addScaledVector(shot.dir, -ahead).length()
+          if (ahead > 0 && miss < 1.6)
+            threats.push({ point: shot.p, urgency: clamp(1 - ahead / shot.speed / 0.6, 0, 1), shot: true })
+          const travel = clamp(ahead, 0, length)
+          rel.addScaledVector(shot.dir, -travel)
+          const near = rel.length()
+          if (near < 0.84 && (!block || block.dist > travel)) {
+            shot.life = 0
+            hurt(a, shot.damage, shot.dir, shot.owner)
+          } else if (near < 1.9 && ahead > 0 && ahead < length && !shot.passed) {
+            shot.passed = true
+            sound('whiz')
+          }
+        } else {
+          for (const e of foes) {
+            if (e.hp <= 0) continue
+            const rel = e.point.clone().sub(shot.p)
+            rel.addScaledVector(shot.dir, -clamp(rel.dot(shot.dir), 0, length))
+            if (rel.length() < 1.2) {
+              shot.life = 0
+              hit(e, shot.damage, shot.dir.clone().multiplyScalar(5), 'parry')
+              break
+            }
+          }
         }
         if (block) shot.life = 0
         shot.p.addScaledVector(shot.dir, length)
-        stretch(shot.mesh, shot.p, shot.p.clone().addScaledVector(shot.dir, -1.12), 0.068)
+        stretch(
+          shot.mesh,
+          shot.p,
+          shot.p.clone().addScaledVector(shot.dir, -1.12 * shot.size),
+          0.068 * shot.size
+        )
       }
       if (shot.life <= 0) shot.mesh.visible = false
     }
-    return { foes, target, teams, finished, sites }
+    return { foes, target, teams, finished, sites, threats, combo: t - lastSwing < 0.85 ? combo + 1 : 0 }
   }
-  return { reset, update }
+  return {
+    reset,
+    update,
+    spawn,
+    clear,
+    shock,
+    strike,
+    hit,
+    tracer,
+    hurt,
+    foes,
+    get target() {
+      return target
+    },
+  }
 }

@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
+import { mood, lightGLSL } from './mood.js'
 
 // Flatten each architectural assembly once. Vertex colours keep chrome, glazing
 // and lit panels distinct with one draw call per module, regardless of lot count.
@@ -29,69 +30,144 @@ export async function district() {
     tex.wrapS = tex.wrapT = T.RepeatWrapping
     return tex
   }
-  const [kits, panorama, ad, stores, circuit, canopy, concrete, concreteNormal, asphalt, asphaltNormal] =
-    await Promise.all([
-      Promise.all(
-        ['meridian', 'landmarks', 'market', 'arcades'].map((name) =>
-          new GLTFLoader().loadAsync(base + 'models/' + name + '.glb')
-        )
-      ),
-      new HDRLoader().loadAsync(base + 'textures/industrial_sunset_02_puresky_2k.hdr'),
-      load('campaigns.png'),
-      load('shops.png'),
-      load('circuit.png'),
-      load('canopy.png'),
-      load('concrete_wall_007_diff_1k.jpg'),
-      load('concrete_wall_007_nor_gl_1k.jpg'),
-      load('asphalt_02_diff_1k.jpg'),
-      load('asphalt_02_nor_gl_1k.jpg'),
-    ])
+  const [
+    kits,
+    panorama,
+    ad,
+    stores,
+    circuit,
+    canopy,
+    concrete,
+    concreteNormal,
+    asphalt,
+    asphaltNormal,
+    plate,
+    plateNormal,
+  ] = await Promise.all([
+    Promise.all(
+      ['meridian', 'landmarks', 'market', 'arcades', 'skylife'].map((name) =>
+        new GLTFLoader().loadAsync(base + 'models/' + name + '.glb')
+      )
+    ),
+    new HDRLoader().loadAsync(base + 'textures/industrial_sunset_02_puresky_2k.hdr'),
+    load('campaigns.png'),
+    load('shops.png'),
+    load('circuit.png'),
+    load('canopy.png'),
+    load('concrete_wall_007_diff_1k.jpg'),
+    load('concrete_wall_007_nor_gl_1k.jpg'),
+    load('asphalt_02_diff_1k.jpg'),
+    load('asphalt_02_nor_gl_1k.jpg'),
+    load('plate_wear_1k.jpg'),
+    load('plate_nor_gl_1k.jpg'),
+  ])
   panorama.wrapS = T.RepeatWrapping
   for (const atlas of [ad, stores, circuit, canopy]) atlas.colorSpace = T.SRGBColorSpace
-  const kit = {}
+  const kit = {},
+    skylife = kits.at(-1).scene
   for (const { scene } of kits) {
     scene.updateMatrixWorld()
     for (const part of scene.children) kit[part.name] = bake(part)
   }
-  return { kit, panorama, ad, stores, circuit, canopy, concrete, concreteNormal, asphalt, asphaltNormal }
+  return {
+    kit,
+    skylife,
+    panorama,
+    ad,
+    stores,
+    circuit,
+    canopy,
+    concrete,
+    concreteNormal,
+    asphalt,
+    asphaltNormal,
+    plate,
+    plateNormal,
+  }
 }
 
 // Fitted to the exterior of each building. Each module has a conservative
 // sphere including its highest antenna or longest beam.
-export function assemblage(scene, kit) {
+export function assemblage(scene, { kit, panorama, plate, plateNormal }) {
   const batches = new Map()
   const blocks = {}
   const transform = new T.Object3D()
+  const time = { value: 0 }
   const shade = new T.ShaderMaterial({
     vertexColors: true,
+    uniforms: {
+      ...mood,
+      time,
+      panorama: { value: panorama },
+      plate: { value: plate },
+      plateNormal: { value: plateNormal },
+    },
     vertexShader: `
-      varying vec3 tint,world,normalW;
+      varying vec3 tint,world,normalW,grainP;
+      flat varying vec3 face;
+      flat varying float seed;
       void main(){
         mat4 m=modelMatrix*instanceMatrix;
         world=(m*vec4(position,1.)).xyz;
-        normalW=normalize(mat3(m)*normal);
+        // Normals need the inverse scale. Texture space stays in metres.
+        vec3 size=max(vec3(length(m[0].xyz),length(m[1].xyz),length(m[2].xyz)),vec3(.0001));
+        normalW=normalize(mat3(m)*(normal/(size*size)));
+        grainP=position*size;
+        face=abs(normal);
+        seed=fract(dot(instanceMatrix[3].xyz,vec3(.137,.271,.119)));
         tint=color;
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,
     fragmentShader: `
-      varying vec3 tint,world,normalW;
+      varying vec3 tint,world,normalW,grainP;
+      flat varying vec3 face;
+      flat varying float seed;
+      uniform sampler2D panorama,plate,plateNormal;
+      uniform float time;
+      ${lightGLSL}
       void main(){
         vec3 n=normalize(normalW),v=world-cameraPosition;
         if(dot(v,v)<1.69)discard;
-        vec3 ray=normalize(v);
-        vec3 r=reflect(ray,n);
-        float light=max(0.,dot(n,normalize(vec3(.46,.67,-.66))));
-        float height=smoothstep(0.,85.,world.y);
-        float rim=pow(1.-abs(dot(n,ray)),4.);
-        vec3 col=tint*(vec3(.25,.36,.53)*(.52+.32*n.y+height*.53)+vec3(.99,.49,.23)*light*(.21+height*.79));
-        col+=vec3(.025,.046,.091)*(.34+height)*(.21+smoothstep(.15,.4,r.y))*(.35+rim);
-        col+=vec3(1.,.37,.11)*pow(max(0.,dot(r,normalize(vec3(.16,.19,-1.)))),36.)*.34;
-        if(max(max(tint.r,tint.g),tint.b)>1.) col=tint;
         float d=length(v);
-        float fog=1.-exp(-.000032*d*d);
-        vec3 haze=mix(vec3(.026,.078,.129),vec3(.108,.155,.22),height);
-        haze+=vec3(.44,.113,.057)*height*pow(max(0.,dot(ray,normalize(vec3(.15,.19,-1.)))),9.);
-        gl_FragColor=vec4(mix(col,haze,fog),1.);
+        vec3 ray=v/d;
+        float height=smoothstep(0.,85.,world.y);
+        float peak=max(max(tint.r,tint.g),tint.b);
+        vec3 col;
+        if(peak>1.){
+          // A lit tube: white-hot core, slow breathing, the odd failing ballast.
+          float beat=.93+.07*sin(time*1.7+seed*40.);
+          float fail=step(.965,seed)*step(.4,fract(sin(floor(time*13.+seed*90.))*43.7));
+          float core=pow(abs(dot(n,ray)),1.6);
+          col=mix(tint,vec3(peak)*.82,.10+.22*core)*beat*(1.-.82*fail)*mix(.86,1.24,night);
+        }else{
+          vec2 uv=(face.x>face.y&&face.x>face.z?grainP.zy:face.y>face.z?grainP.xz:grainP.xy)+seed*7.;
+          vec3 worn=texture2D(plate,uv*.19).rgb;
+          float close=1.-smoothstep(28.,85.,d);
+          vec2 dent=(texture2D(plateNormal,uv*.19).rg-.5)*close;
+          vec3 side=normalize(cross(n,abs(n.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.)));
+          vec3 relief=normalize(n+side*dent.x*.85+cross(n,side)*dent.y*.85);
+          vec3 paint=tint*(.50+1.12*worn.r);
+          float chips=smoothstep(.30,.62,worn.b+.24*texture2D(plate,uv*.043).b);
+          paint=mix(paint,vec3(.150,.066,.030)*(.35+worn.r),chips*.42);
+          float rough=clamp(.30+.62*worn.g+.2*chips,.2,1.);
+          float facing=max(0.,dot(relief,SUN));
+          float lightAt=facing>0.?sunSoft(world+n*.3+SUN*.25):0.;
+          vec3 sky=mix(vec3(.21,.29,.42),vec3(.050,.060,.115),night);
+          vec3 street=mix(vec3(.17,.12,.13),vec3(.155,.060,.120),night)*(1.1-.8*height);
+          vec3 ambient=mix(street,sky*(.58+.6*height),.5+.5*relief.y);
+          col=paint*(ambient+sunColor()*facing*lightAt);
+          vec3 r=reflect(ray,relief);
+          vec2 at=vec2(atan(r.x,-r.z)*.159155+.5745,.5+asin(clamp(r.y,-1.,1.))*.31831-.066);
+          vec3 gleam=min(textureLod(panorama,at,0.).rgb,vec3(5.))*vec3(.19,.175,.21)*mix(1.,.16,night)+flash*vec3(.2,.26,.4);
+          float open=smoothstep(-.12,.35,r.y)*(.30+.70*height);
+          float rim=pow(max(0.,1.-abs(dot(n,ray))),5.);
+          col+=gleam*open*(1.-rough*.72)*(.16+.84*rim);
+          float glint=pow(max(0.,dot(r,SUN)),mix(120.,14.,rough))*mix(2.2,.18,rough);
+          col+=sunColor()*glint*lightAt;
+          // Soot gathers near the ground and on undersides.
+          col*=(.60+.40*smoothstep(0.,1.6,world.y))*(.78+.22*smoothstep(-1.,-.2,n.y));
+        }
+        gl_FragColor=vec4(mix(col,haze(ray,world.y),fogAt(d)),1.);
       }`,
   })
   function place(name, x, y, z, yaw = 0, w = 1, h = 1, d = 1, roll = 0) {
@@ -135,6 +211,13 @@ export function assemblage(scene, kit) {
         Transit: 89,
         Cooler: 85,
         Terrace: 105,
+        Lamp: 120,
+        Planter: 95,
+        Pipes: 100,
+        Dish: 130,
+        Mast: 190,
+        Tank: 160,
+        Barge: 190,
         Sill: 100,
       }[name] || 148) + radius
     batch.list.push({
@@ -154,7 +237,8 @@ export function assemblage(scene, kit) {
     }
     const frustum = new T.Frustum(),
       vp = new T.Matrix4()
-    return (camera) => {
+    return (camera, t) => {
+      time.value = t
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
       for (const { list, mesh } of batches.values()) {
         let i = 0
@@ -174,5 +258,15 @@ export function assemblage(scene, kit) {
       }
     }
   }
-  return { place, blocks, build }
+  // Fixed silhouettes for the one-off sun pass. Hairline trim is left out.
+  function casters() {
+    const solids = []
+    for (const [name, { geometry, list }] of batches) {
+      if (/^(Rail|Skiff|Vend|cyan|rose|jade|gold|ice|hot)$/.test(name)) continue
+      const matrices = list.filter((o) => o.sphere.radius > 0.7).map((o) => o.matrix)
+      if (matrices.length) solids.push({ geometry, matrices })
+    }
+    return solids
+  }
+  return { place, blocks, build, casters, material: shade }
 }
