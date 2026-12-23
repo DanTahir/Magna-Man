@@ -45,7 +45,7 @@ export async function district() {
     plateNormal,
   ] = await Promise.all([
     Promise.all(
-      ['meridian', 'landmarks', 'market', 'arcades', 'skylife'].map((name) =>
+      ['meridian', 'landmarks', 'market', 'arcades', 'metropolis', 'skylife'].map((name) =>
         new GLTFLoader().loadAsync(base + 'models/' + name + '.glb')
       )
     ),
@@ -85,6 +85,65 @@ export async function district() {
     plateNormal,
   }
 }
+
+// Planting swaps to a lighter version in the distance. Those carry on to the
+// far side of the district, so gardens never pop out of a view.
+const light = { Sakura: 'SakuraFar', Ginkgo: 'GinkgoFar', Elm: 'ElmFar', Bower: 'BowerFar' }
+const swap = 62
+const reach = {
+  Solar: 320,
+  Spinnaker: 320,
+  Vortex: 330,
+  Meridian: 320,
+  SakuraFar: 380,
+  GinkgoFar: 380,
+  ElmFar: 380,
+  BowerFar: 420,
+  Stand0: 64,
+  Stand1: 64,
+  Stand2: 64,
+  Beacon: 265,
+  Relay: 285,
+  Orbit: 285,
+  Vend: 47,
+  Transit: 89,
+  Cooler: 85,
+  Terrace: 105,
+  Lamp: 120,
+  Hedge: 95,
+  Pipes: 100,
+  Dish: 130,
+  Mast: 190,
+  Tank: 160,
+  Barge: 190,
+  Sill: 100,
+  Bench: 70,
+  Bollard: 62,
+  Cafe: 105,
+  Meadow: 58,
+  Bamboo: 95,
+  Scooter: 55,
+  Clutter: 60,
+  Cable: 80,
+  Wires: 95,
+  Laundry0: 105,
+  Laundry1: 105,
+  Aircon: 58,
+  Escape: 105,
+  Greenhouse: 230,
+  Hoarding: 260,
+  TurbineMast: 300,
+  TurbineRotor: 300,
+  Crane: 420,
+  Torii: 190,
+  Ferry: 330,
+  Orrery0: 300,
+  Orrery1: 300,
+  Orrery2: 300,
+  OrreryCore: 240,
+  OrreryBase: 240,
+}
+const roams = /^(Rail|Skiff|Ferry|TurbineRotor|Orrery\d|OrreryCore)$/
 
 // Fitted to the exterior of each building. Each module has a conservative
 // sphere including its highest antenna or longest beam.
@@ -190,40 +249,23 @@ export function assemblage(scene, { kit, panorama, plate, plateNormal }) {
     transform.scale.set(w, h, d)
     transform.updateMatrix()
     const matrix = transform.matrix.clone()
-    const radius = kit[name]
-      ? batch.geometry.boundingSphere.radius * Math.max(w, h, d)
-      : 0.51 * Math.hypot(w, h, d)
-    const center = batch.geometry.boundingSphere.center.clone().applyMatrix4(matrix)
-    const limit =
-      ({
-        Solar: 320,
-        Spinnaker: 320,
-        Vortex: 330,
-        Meridian: 320,
-        Sakura: 108,
-        Stand0: 64,
-        Stand1: 64,
-        Stand2: 64,
-        Beacon: 265,
-        Relay: 285,
-        Orbit: 285,
-        Vend: 47,
-        Transit: 89,
-        Cooler: 85,
-        Terrace: 105,
-        Lamp: 120,
-        Planter: 95,
-        Pipes: 100,
-        Dish: 130,
-        Mast: 190,
-        Tank: 160,
-        Barge: 190,
-        Sill: 100,
-      }[name] || 148) + radius
+    const size = Math.max(w, h, d),
+      { center: middle, radius: bulk } = batch.geometry.boundingSphere
+    const mobile = roams.test(name)
+    let radius = kit[name] ? bulk * size : 0.51 * Math.hypot(w, h, d)
+    // Something that turns keeps its sphere centred on the point it turns about.
+    if (mobile) radius += middle.length() * size
+    const center = middle.clone().applyMatrix4(matrix)
+    const near = kit[light[name]],
+      far = name.endsWith('Far')
+    if (near) place(light[name], x, y, z, yaw, w, h, d, roll)
+    if (near || far) center.set(x, y + 3 * h, z)
+    const limit = near ? swap : (reach[name] ?? 148) * Math.max(1, size * Number(!!kit[name])) + radius
     batch.list.push({
-      mobile: name === 'Rail' || name === 'Skiff',
+      mobile,
       matrix,
       sphere: new T.Sphere(center, radius),
+      from: far ? swap * swap : 0,
       limit: limit * limit,
     })
     return matrix
@@ -242,10 +284,10 @@ export function assemblage(scene, { kit, panorama, plate, plateNormal }) {
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
       for (const { list, mesh } of batches.values()) {
         let i = 0
-        for (const { matrix, sphere, limit, mobile } of list) {
+        for (const { matrix, sphere, from, limit, mobile } of list) {
           if (mobile) sphere.center.setFromMatrixPosition(matrix)
-          if (sphere.center.distanceToSquared(camera.position) > limit || !frustum.intersectsSphere(sphere))
-            continue
+          const d = sphere.center.distanceToSquared(camera.position)
+          if (d >= limit || d < from || !frustum.intersectsSphere(sphere)) continue
           mesh.setMatrixAt(i++, matrix)
         }
         mesh.count = i
@@ -258,11 +300,13 @@ export function assemblage(scene, { kit, panorama, plate, plateNormal }) {
       }
     }
   }
-  // Fixed silhouettes for the one-off sun pass. Hairline trim is left out.
+  // Fixed silhouettes for the one-off sun pass. Hairline trim is left out, and
+  // the light version of a tree throws the same shade as the full one.
+  const skip = /^(Vend|Cable|Wires|Lantern\d|Sakura|Ginkgo|Elm|Bower|cyan|rose|jade|gold|ice|hot)$/
   function casters() {
     const solids = []
     for (const [name, { geometry, list }] of batches) {
-      if (/^(Rail|Skiff|Vend|cyan|rose|jade|gold|ice|hot)$/.test(name)) continue
+      if (skip.test(name) || roams.test(name)) continue
       const matrices = list.filter((o) => o.sphere.radius > 0.7).map((o) => o.matrix)
       if (matrices.length) solids.push({ geometry, matrices })
     }

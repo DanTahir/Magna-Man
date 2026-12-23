@@ -1,5 +1,6 @@
 import { Vector3 as V, MathUtils } from 'three'
 import { groundAt } from './canal.js'
+import { EDGE } from './plan.js'
 
 export const clamp = MathUtils.clamp
 export const forward = (yaw) => new V(Math.sin(yaw), 0, -Math.cos(yaw))
@@ -32,8 +33,160 @@ export function turned(x, y, z, w, h, d, turn, attach = true) {
     az = Math.abs(s) * w + Math.abs(c) * d
   return { ...solid(x, y, z, ax, h, az, attach), turn, c, s, lw: w, ld: d }
 }
+// Any convex plan, extruded. A second set of corners for the top lets the walls
+// lean. Each side is [nx, nz, lean, reach]: inside where the sum stays under reach.
+// Sides listed in `seams` touch a neighbouring piece, so nothing is pushed out of them.
+export function prism(points, y0, y1, attach = true, crown = points, seams = null) {
+  const lo = [Infinity, y0, Infinity],
+    hi = [-Infinity, y1, -Infinity]
+  for (const [x, z] of crown === points ? points : points.concat(crown)) {
+    lo[0] = Math.min(lo[0], x)
+    lo[2] = Math.min(lo[2], z)
+    hi[0] = Math.max(hi[0], x)
+    hi[2] = Math.max(hi[2], z)
+  }
+  const n = points.length
+  let area = 0
+  for (const ring of [points, crown])
+    ring.forEach(([ax, az], i) => {
+      const [bx, bz] = ring[(i + 1) % n]
+      area += ax * bz - bx * az
+    })
+  const sides = []
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
+    const low = [points[j][0] - points[i][0], points[j][1] - points[i][1]],
+      high = [crown[j][0] - crown[i][0], crown[j][1] - crown[i][1]]
+    const [ex, ez] = Math.hypot(...low) >= Math.hypot(...high) ? low : high
+    const length = Math.hypot(ex, ez) * (Math.sign(area) || 1)
+    if (Math.abs(length) < 1e-4) continue
+    const nx = ez / length,
+      nz = -ex / length
+    const reach = (ring) => Math.max(nx * ring[i][0] + nz * ring[i][1], nx * ring[j][0] + nz * ring[j][1])
+    const a = reach(points),
+      lean = crown === points ? 0 : (a - reach(crown)) / (y1 - y0)
+    sides.push([
+      nx,
+      nz,
+      lean,
+      a + lean * y0,
+      !!seams?.includes(i),
+      ...points[i],
+      ...points[j],
+      ...crown[i],
+      ...crown[j],
+    ])
+  }
+  return {
+    x: (lo[0] + hi[0]) / 2,
+    y: (y0 + y1) / 2,
+    z: (lo[2] + hi[2]) / 2,
+    w: hi[0] - lo[0],
+    h: y1 - y0,
+    d: hi[2] - lo[2],
+    lo,
+    hi,
+    attach,
+    sides,
+  }
+}
+// One piece of a walkway. The top climbs from edge a to edge b, each given as
+// its [left, right] corners, and stays continuous with the pieces either side.
+export function deck(a, b, y0, y1, thick = 0.9) {
+  const box = prism([a[0], a[1], b[1], b[0]], Math.min(y0, y1) - thick, Math.max(y0, y1), false)
+  if (Math.abs(y1 - y0) < 1e-5) return box
+  const middle = ([p, q]) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]
+  const from = middle(a),
+    to = middle(b)
+  // Signed distance from each end, growing towards the other.
+  const line = ([p, q], [tx, tz]) => {
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1])
+    let nx = (q[1] - p[1]) / length,
+      nz = (p[0] - q[0]) / length
+    const side = Math.sign(nx * (tx - p[0]) + nz * (tz - p[1])) || 1
+    nx *= side
+    nz *= side
+    return [nx, nz, nx * p[0] + nz * p[1]]
+  }
+  const run = Math.hypot(to[0] - from[0], to[1] - from[1])
+  const gx = ((y1 - y0) * (to[0] - from[0])) / run ** 2,
+    gz = ((y1 - y0) * (to[1] - from[1])) / run ** 2
+  const level = y0 - gx * from[0] - gz * from[1]
+  box.climb = { start: line(a, to), end: line(b, from), y0, y1, thick }
+  box.caps = [
+    [-gx, -gz, 1, level],
+    [gx, gz, -1, thick - level],
+  ]
+  return box
+}
+export function topAt(b, x, z) {
+  const c = b.climb
+  if (!c) return b.hi[1]
+  const from = Math.max(0, c.start[0] * x + c.start[1] * z - c.start[2]),
+    to = Math.max(0, c.end[0] * x + c.end[1] * z - c.end[2])
+  return c.y0 + ((c.y1 - c.y0) * from) / (from + to || 1)
+}
+
+// Most queries only concern a few solids, so sort the fixed ones into cells once.
+// Vehicles move, and are kept in every list. Small test scenes skip the index.
+const CELL = 13,
+  PAD = 1.8,
+  indexes = new WeakMap()
+const slot = (i, k) => (i + 512) * 1024 + k + 512
+function index(boxes) {
+  let g = indexes.get(boxes)
+  if (g?.size === boxes.length) return g
+  g = { size: boxes.length, cells: new Map(), moving: boxes.filter((b) => b.velocity), min: 0, max: 0 }
+  const span = (b, axis) =>
+    [b.lo[axis] - PAD, b.hi[axis] + PAD].map((v) => Math.max(-500, Math.min(500, Math.floor(v / CELL))))
+  for (const b of boxes) {
+    if (b.velocity) continue
+    const [i0, i1] = span(b, 0),
+      [k0, k1] = span(b, 2)
+    g.min = Math.min(g.min, i0, k0)
+    g.max = Math.max(g.max, i1, k1)
+    for (let i = i0; i <= i1; i++)
+      for (let k = k0; k <= k1; k++) {
+        const key = slot(i, k),
+          list = g.cells.get(key)
+        if (list) list.push(b)
+        else g.cells.set(key, [b])
+      }
+  }
+  for (const list of g.cells.values()) list.push(...g.moving)
+  indexes.set(boxes, g)
+  return g
+}
+// Solids that could touch something within reach of a point, in their usual order.
+export function around(boxes, x, z, reach = 0) {
+  if (boxes.length < 48) return boxes
+  const g = index(boxes)
+  if (reach <= PAD) return g.cells.get(slot(Math.floor(x / CELL), Math.floor(z / CELL))) ?? g.moving
+  const found = new Set()
+  for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i++)
+    for (let k = Math.floor((z - reach) / CELL); k <= Math.floor((z + reach) / CELL); k++)
+      for (const b of g.cells.get(slot(i, k)) ?? []) found.add(b)
+  for (const b of g.moving) found.add(b)
+  return found
+}
+
 // Entry distance into the true plan, once the envelope has been crossed.
 function plan(b, p, d, near, far, margin) {
+  if (b.sides) {
+    for (const list of [b.sides, b.caps])
+      for (const [nx, nz, lean, reach] of list ?? []) {
+        const o = nx * p.x + nz * p.z + lean * p.y - reach - margin,
+          s = nx * d.x + nz * d.z + lean * d.y
+        if (Math.abs(s) < 1e-9) {
+          if (o > 0) return null
+          continue
+        }
+        if (s < 0) near = Math.max(near, -o / s)
+        else far = Math.min(far, -o / s)
+        if (near > far) return null
+      }
+    return near
+  }
   let ox = p.x - b.x,
     oz = p.z - b.z,
     dx = d.x,
@@ -70,6 +223,46 @@ function plan(b, p, d, near, far, margin) {
 }
 // Depth and outward normal of a vertical capsule pressed against a wall.
 export function press(b, p, radius) {
+  if (b.sides) {
+    // Test a leaning wall at whichever end of the body it reaches first.
+    const level = (side) => clamp(p.y - Math.sign(side[2]) * 0.9, b.lo[1], b.hi[1])
+    const reach = (side) => side[3] - side[0] * p.x - side[1] * p.z - side[2] * level(side)
+    let depth = Infinity,
+      best = null,
+      outside = false
+    for (const side of b.sides) {
+      const gap = reach(side)
+      if (gap <= -radius) return { depth: 0 }
+      outside ||= gap < 0
+      if (gap < depth && !side[4]) {
+        depth = gap
+        best = side
+      }
+    }
+    // The core of a block that is all seams can be stood on, but pushes nobody.
+    if (!best) return outside ? { depth: 0 } : { depth: radius, n: new V() }
+    if (!outside) return { depth: depth + radius, n: new V(best[0], 0, best[1]) }
+    // Outside, measure to the nearest wall in front of the body. That rounds the
+    // corners off, so a sharp one doesn't push from thin air beyond its tip.
+    let near = radius,
+      n = null
+    for (const side of b.sides) {
+      if (side[4] || reach(side) > 0) continue
+      const t = side[2] ? (level(side) - b.lo[1]) / b.h : 0
+      const ax = side[5] + (side[9] - side[5]) * t,
+        az = side[6] + (side[10] - side[6]) * t
+      const ex = side[7] + (side[11] - side[7]) * t - ax,
+        ez = side[8] + (side[12] - side[8]) * t - az
+      const k = clamp(((p.x - ax) * ex + (p.z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1)
+      const dx = p.x - ax - ex * k,
+        dz = p.z - az - ez * k,
+        d = Math.hypot(dx, dz)
+      if (d >= near) continue
+      near = d
+      n = d > 1e-6 ? new V(dx / d, 0, dz / d) : new V(side[0], 0, side[1])
+    }
+    return n ? { depth: radius - near, n } : { depth: 0 }
+  }
   const dx = p.x - b.x,
     dz = p.z - b.z
   if (b.r) {
@@ -91,7 +284,21 @@ export function press(b, p, radius) {
   return { depth: pz, n: new V(k * s, 0, k * c) }
 }
 // Closest useful grip inside the plan to a wanted point.
-function within(b, x, z, inset) {
+function within(b, x, z, inset, y) {
+  if (b.sides) {
+    for (let pass = 0; pass < 8; pass++) {
+      let out = false
+      for (const [nx, nz, lean, reach] of b.sides) {
+        const over = nx * x + nz * z + lean * y - reach + inset
+        if (over < 1e-4) continue
+        x -= nx * over
+        z -= nz * over
+        out = true
+      }
+      if (!out) break
+    }
+    return [x, z]
+  }
   if (b.r) {
     const dx = x - b.x,
       dz = z - b.z,
@@ -107,38 +314,69 @@ function within(b, x, z, inset) {
   return [b.x + lx * b.c + lz * b.s, b.z - lx * b.s + lz * b.c]
 }
 
-// Slab intersection. Return the first surface along the ray, including non-grippable obstacles.
-export function ray(boxes, p, d, limit = Infinity, margin = 0) {
+// Distance along the ray to one solid, or -1.
+function entry(b, p, d, far, margin) {
+  let near = 0
+  for (let i = 0; i < 3; i++) {
+    const o = i ? (i > 1 ? p.z : p.y) : p.x,
+      s = i ? (i > 1 ? d.z : d.y) : d.x,
+      min = b.lo[i] - margin,
+      max = b.hi[i] + margin
+    if (Math.abs(s) < 1e-8) {
+      if (o < min || o > max) return -1
+    } else {
+      const a = (min - o) / s,
+        c = (max - o) / s
+      near = Math.max(near, Math.min(a, c))
+      far = Math.min(far, Math.max(a, c))
+      if (near > far) return -1
+    }
+  }
+  return b.r || b.sides || b.turn !== undefined ? (plan(b, p, d, near, far, margin) ?? -1) : near
+}
+// Return the first surface along the ray, including non-grippable obstacles.
+export function ray(boxes, p, d, limit = Infinity, margin = 0, skip = null) {
   let box = null,
     dist = limit
-  const origin = [p.x, p.y, p.z],
-    dir = [d.x, d.y, d.z]
-  outer: for (const b of boxes) {
-    let near = 0,
-      far = dist
-    for (let i = 0; i < 3; i++) {
-      const o = origin[i],
-        s = dir[i],
-        min = b.lo[i] - margin,
-        max = b.hi[i] + margin
-      if (Math.abs(s) < 1e-8) {
-        if (o < min || o > max) continue outer
-      } else {
-        let a = (min - o) / s,
-          c = (max - o) / s
-        near = Math.max(near, Math.min(a, c))
-        far = Math.min(far, Math.max(a, c))
-        if (near > far) continue outer
+  const scan = (list) => {
+    for (const b of list) {
+      if (b === skip) continue
+      const near = entry(b, p, d, dist, margin)
+      if (near >= 0 && near < dist) {
+        box = b
+        dist = near
       }
     }
-    if (b.r || b.turn !== undefined) {
-      const entry = plan(b, p, d, near, far, margin)
-      if (entry === null) continue
-      near = entry
-    }
-    if (near < dist) {
-      box = b
-      dist = near
+  }
+  if (boxes.length < 48 || margin > PAD) scan(boxes)
+  else {
+    // Walk the cells under the ray, and stop once the nearest hit is behind.
+    const g = index(boxes)
+    let i = Math.floor(p.x / CELL),
+      k = Math.floor(p.z / CELL)
+    if (i < g.min || i > g.max || k < g.min || k > g.max) scan(boxes)
+    else {
+      const si = Math.sign(d.x),
+        sk = Math.sign(d.z)
+      const stepX = Math.abs(CELL / d.x),
+        stepZ = Math.abs(CELL / d.z)
+      let nextX = si ? ((i + (si > 0)) * CELL - p.x) / d.x : Infinity,
+        nextZ = sk ? ((k + (sk > 0)) * CELL - p.z) / d.z : Infinity
+      scan(g.moving)
+      for (;;) {
+        const list = g.cells.get(slot(i, k))
+        if (list) scan(list)
+        const t = Math.min(nextX, nextZ)
+        if (!(t < dist)) break
+        if (nextX < nextZ) {
+          i += si
+          nextX += stepX
+        } else {
+          k += sk
+          nextZ += stepZ
+        }
+        if (i < g.min || i > g.max || k < g.min || k > g.max) break
+      }
     }
   }
   if (!box) return null
@@ -185,9 +423,10 @@ export function anchor(boxes, p, yaw, pitch, hand = 1) {
   for (const b of boxes) {
     if (!b.attach || b.hi[1] < p.y + 6) continue
     if (b.lo[1] > p.y + 60) continue
-    const [gx, gz] = within(b, target.x, target.z, 0.25)
-    const v = new V(gx, Math.min(b.hi[1] - 0.25, p.y + clamp(31 + pitch * 21, 19, 55)), gz)
-    v.y = Math.max(v.y, b.lo[1] + 0.25)
+    if (Math.max(b.lo[0] - p.x, p.x - b.hi[0], b.lo[2] - p.z, p.z - b.hi[2]) > REACH + 8) continue
+    const gy = Math.max(b.lo[1] + 0.25, Math.min(b.hi[1] - 0.25, p.y + clamp(31 + pitch * 21, 19, 55)))
+    const [gx, gz] = within(b, target.x, target.z, 0.25, gy)
+    const v = new V(gx, gy, gz)
     v.sub(p)
     const len = v.length(),
       ahead = v.dot(f),
@@ -226,7 +465,7 @@ export function perch(boxes, p, yaw, pitch, limit = 72) {
     const d = aim.clone().addScaledVector(right(yaw), dx).addScaledVector(UP, dy).normalize()
     const hit = ray(boxes, p, d, limit)
     if (!hit || hit.dist < 6) continue
-    const top = hit.box.hi[1]
+    const top = topAt(hit.box, hit.point.x, hit.point.z)
     const onTop = Math.abs(hit.point.y - top) < 0.05
     if (!onTop && top - hit.point.y > 9) continue
     const inward = d.clone().setY(0).normalize()
@@ -234,8 +473,11 @@ export function perch(boxes, p, yaw, pitch, limit = 72) {
     spot.y = top + 1.02
     // Headroom at the landing, and a clear line to the edge itself.
     if (
-      boxes.some(
-        (b) => press(b, spot, 0.42).depth > 0.02 && spot.y - 0.95 < b.hi[1] && spot.y + 0.95 > b.lo[1]
+      [...around(boxes, spot.x, spot.z)].some(
+        (b) =>
+          spot.y - 0.95 < topAt(b, spot.x, spot.z) &&
+          spot.y + 0.95 > b.lo[1] &&
+          press(b, spot, 0.42).depth > 0.02
       )
     )
       continue
@@ -292,6 +534,7 @@ export function detach(a, leap = false) {
 
 function collide(a, boxes, wish, dt, event) {
   const { p, v } = a
+  const stood = a.ground
   a.ground = false
   const before = a.wall
   a.wall = null
@@ -331,14 +574,34 @@ function collide(a, boxes, wish, dt, event) {
       land(floor)
     }
   }
-  for (const b of boxes) {
+  for (const b of around(boxes, p.x, p.z)) {
+    if (b.climb) {
+      // Boots follow a ramp both ways, so a run downhill never leaves the deck.
+      if (p.y - half >= b.hi[1] + 0.3 || p.y + half <= b.lo[1]) continue
+      if (press(b, p, radius).depth <= 0) continue
+      const top = topAt(b, p.x, p.z),
+        gap = p.y - half - top
+      if (gap >= (stood && v.y <= 0 ? 0.3 : 0)) continue
+      if (v.y <= 0 && gap > -Math.max(0.6, 0.1 - v.y * dt)) {
+        land(top)
+        continue
+      }
+      const under = top - b.climb.thick
+      if (p.y + half <= under) continue
+      if (v.y > 0 && p.y + half - v.y * dt <= under + 0.3) {
+        p.y = under - half
+        v.y = 0
+        continue
+      }
+    }
     if (p.y - half >= b.hi[1] || p.y + half <= b.lo[1]) continue
     // A rotated plan pushes out along its own axes, so its corners reach further.
     const reach = b.turn === undefined ? radius : radius * 1.42
     if (Math.abs(p.x - b.x) >= b.w * 0.5 + reach || Math.abs(p.z - b.z) >= b.d * 0.5 + reach) continue
     const { depth, n } = press(b, p, radius)
     if (depth <= 0) continue
-    if (p.y - half - v.y * dt >= b.hi[1] - 0.07 && v.y <= 0) {
+    // A runner steps up over kerbs and lips instead of stopping dead.
+    if (p.y - half - v.y * dt >= b.hi[1] - (stood ? 0.3 : 0.07) && v.y <= 0) {
       land(b.hi[1])
       continue
     }
@@ -610,10 +873,10 @@ export function advance(a, keys, boxes, dt, event = () => {}) {
     )
       detach(a)
   }
-  if (Math.abs(p.x) > 334 || Math.abs(p.z) > 334) {
+  if (Math.abs(p.x) > EDGE || Math.abs(p.z) > EDGE) {
     for (const axis of ['x', 'z'])
-      if (Math.abs(p[axis]) > 334) {
-        p[axis] = Math.sign(p[axis]) * 334
+      if (Math.abs(p[axis]) > EDGE) {
+        p[axis] = Math.sign(p[axis]) * EDGE
         v[axis] *= -0.25
       }
   }

@@ -1,4 +1,5 @@
-import { solid } from './motion.js'
+import { spot } from './lots.js'
+import { solid, turned } from './motion.js'
 
 // The avenue is composed for both the initial rooftop jump and the higher title
 // camera. Offsets move the small solar ring clear of the nearest roof edge.
@@ -29,12 +30,11 @@ const halfWidths = {
 const styles = ['Vortex', 'Beacon', 'Orbit', 'Meridian', 'Solar', 'Relay', 'Spinnaker']
 
 export function crown(place, city, b) {
-  const { x, z, w, d } = b
-  const top = b.hi[1],
-    slot = [x, z].join(',')
+  const { slot, lw: w, ld: d } = b
+  const top = b.hi[1]
   if (slot === '-26,26' || slot === '130,-78' || (top < 60 && !avenue.has(slot))) return
-  const u = (x + 286) / 52,
-    v = (z + 286) / 52
+  const u = (b.u + 286) / 52,
+    v = (b.v + 286) / 52
   const key =
     (Math.imul(u + 97, 73856093) ^ Math.imul(v + 71, 19349663) ^ Math.imul(Math.round(top), 83492791)) >>> 0
   const [name, requested, quarter, dx = 0, dz = 0] = avenue.get(slot) || [
@@ -47,24 +47,32 @@ export function crown(place, city, b) {
     requested,
     (Math.min(w * 0.5 - Math.abs(dx), d * 0.5 - Math.abs(dz)) - 0.3) / halfWidths[name]
   )
-  const yaw = (quarter * Math.PI) / 2
-  place(name, x + dx, top, z + dz, yaw, scale, scale, scale)
+  // Everything stands square to its own roof, whichever way that faces.
+  const [x, z] = spot(b, dx, dz)
+  const yaw = (quarter * Math.PI) / 2 + (b.turn ?? 0)
+  place(name, x, top, z, yaw, scale, scale, scale)
 
   // All masses are local to the generated meshes. These coarse contacts block
   // passage and projectiles, and never nominate open air as an iron-dust grip.
   function volume(low, high, width, depth = width, cx = 0, cz = 0) {
-    const c = Math.round(Math.cos(yaw)),
-      s = Math.round(Math.sin(yaw))
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw)
+    const px = x + scale * (cx * c + cz * s),
+      py = top + (low + high) * scale * 0.5,
+      pz = z + scale * (cz * c - cx * s),
+      h = scale * (high - low)
     city.boxes.push(
-      solid(
-        x + dx + scale * (cx * c + cz * s),
-        top + (low + high) * scale * 0.5,
-        z + dz + scale * (cz * c - cx * s),
-        scale * (quarter % 2 ? depth : width),
-        scale * (high - low),
-        scale * (quarter % 2 ? width : depth),
-        false
-      )
+      b.turn
+        ? turned(px, py, pz, scale * width, h, scale * depth, yaw, false)
+        : solid(
+            px,
+            py,
+            pz,
+            scale * (quarter % 2 ? depth : width),
+            h,
+            scale * (quarter % 2 ? width : depth),
+            false
+          )
     )
   }
 
@@ -107,8 +115,13 @@ export function crown(place, city, b) {
       volume(20, 32.8, 0.64)
       break
     case 'Relay':
-      volume(0, 8.8, 12.1, 9)
-      for (const s of [-1, 1]) volume(8.8, 26, 3.3, 5, s * 4)
+      volume(0, 8.8, 12.6, 9.8)
+      volume(11.5, 13.4, 4, 2.6)
+      for (const s of [-1, 1]) {
+        volume(8.8, 14, 4.5, 7.8, s * 3.86)
+        volume(14, 21, 3.1, 6, s * 4.18)
+        volume(21, 26.7, 1.8, 4, s * 4.33)
+      }
       break
     case 'Beacon':
       volume(0, 7.6, 9.8)

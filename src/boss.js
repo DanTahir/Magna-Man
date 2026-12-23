@@ -217,12 +217,7 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
         )
       }
       const clearShot = () =>
-        !ray(
-          boxes.filter((b) => b !== hull),
-          muzzle,
-          a.p.clone().sub(muzzle).normalize(),
-          a.p.distanceTo(muzzle) - 0.6
-        )
+        !ray(boxes, muzzle, a.p.clone().sub(muzzle).normalize(), a.p.distanceTo(muzzle) - 0.6, 0, hull)
       if (clock > next && mode !== 'sweep' && mode !== 'charge' && mode !== 'beam') {
         const plan =
           dead < 1
@@ -289,12 +284,7 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
         const chase = a.p.clone().sub(beamAt)
         beamAt.add(chase.clampLength(0, 17 * dt))
         const dir = beamAt.clone().sub(nose).normalize()
-        const stop = ray(
-          boxes.filter((b) => b !== hull),
-          nose,
-          dir,
-          140
-        )
+        const stop = ray(boxes, nose, dir, 140, 0, hull)
         const reach = stop?.dist ?? 140
         ray3.visible = true
         stretch(ray3, nose, nose.clone().addScaledVector(dir, reach), 0.24 + 0.06 * Math.sin(t * 60))
@@ -341,14 +331,7 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
         )
       }
       const step = d.v.length() * dt
-      const wall =
-        d.lock < 0 &&
-        ray(
-          boxes.filter((b) => b !== hull),
-          d.p,
-          d.v.clone().normalize(),
-          step + 0.3
-        )
+      const wall = d.lock < 0 && ray(boxes, d.p, d.v.clone().normalize(), step + 0.3, 0, hull)
       d.p.addScaledVector(d.v, dt)
       d.mesh.position.copy(d.p)
       d.mesh.lookAt(d.p.x - d.v.x, d.p.y - d.v.y, d.p.z - d.v.z)

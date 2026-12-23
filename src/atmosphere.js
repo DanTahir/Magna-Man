@@ -21,7 +21,8 @@ export function atmosphere(world, city) {
   // Mask rain against each pierced footprint in world space so droplets
   // stay visible beyond the far exit, even while the camera is sheltered.
   const towers = city.towers.filter((b) => b.passages)
-  const roofs = towers.map((b) => new T.Vector4(b.x, b.z, b.w * 0.5, b.d * 0.5))
+  const roofs = towers.map((b) => new T.Vector4(b.x, b.z, b.lw * 0.5, b.ld * 0.5)),
+    turns = towers.map((b) => new T.Vector2(Math.cos(b.turn ?? 0), Math.sin(b.turn ?? 0)))
   const heights = towers.map((b) => b.hi[1])
   const rain = new T.LineSegments(
     drops,
@@ -29,10 +30,11 @@ export function atmosphere(world, city) {
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
-      uniforms: { time, roofs: { value: roofs }, heights: { value: heights } },
+      uniforms: { time, roofs: { value: roofs }, turns: { value: turns }, heights: { value: heights } },
       defines: { ROOFS: roofs.length },
       vertexShader: `
       uniform vec4 roofs[ROOFS];
+      uniform vec2 turns[ROOFS];
       uniform float heights[ROOFS];
       attribute float tip;
       uniform float time;
@@ -43,7 +45,8 @@ export function atmosphere(world, city) {
         light=(.11-.065*tip)*(1.-smoothstep(8.,17.,length(p)))*smoothstep(.6,2.2,length(p));
         vec3 world=cameraPosition+p+wind*.011*tip;
         for(int i=0;i<ROOFS;++i){
-          vec2 edge=abs(world.xz-roofs[i].xy)-roofs[i].zw;
+          vec2 q=world.xz-roofs[i].xy,t=turns[i];
+          vec2 edge=abs(vec2(q.x*t.x-q.y*t.y,q.x*t.y+q.y*t.x))-roofs[i].zw;
           if(world.y<heights[i])light*=smoothstep(-.4,.16,max(edge.x,edge.y));
         }
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
@@ -55,17 +58,9 @@ export function atmosphere(world, city) {
   // Plumes rise from paired condensers. Noise scrolls independently from
   // particle expansion so the vapour doesn't look like a row of billboards.
   const streams = []
-  for (const b of city.towers) {
-    if (
-      b.hi[1] >= 60 ||
-      b.podium ||
-      (b.x === -26 && b.z === -26) ||
-      (b.x === 130 && b.z === -78) ||
-      random() < 0.37 ||
-      city.towers.some((o) => o.x === b.x && o.z === b.z && o.y > b.y)
-    )
-      continue
-    for (let k = 0; k < 7; k++) streams.push(b.x - 6.7, b.hi[1] + 1.8, b.z + 5, (k + random() * 0.6) / 7)
+  for (const [x, y, z] of city.vents) {
+    if (random() < 0.37) continue
+    for (let k = 0; k < 7; k++) streams.push(x, y, z, (k + random() * 0.6) / 7)
   }
   const geo = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1))
   geo.setAttribute('source', new T.InstancedBufferAttribute(new Float32Array(streams), 4))

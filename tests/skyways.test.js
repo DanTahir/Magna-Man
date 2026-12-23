@@ -5,6 +5,7 @@ import { layout } from '../src/city.js'
 import { entrance } from '../src/levels.js'
 import { clearance, opening, promenade } from '../src/skyways.js'
 import { advance, anchor, newPlayer, ray, STEP } from '../src/motion.js'
+import { follow, round } from './helpers.js'
 
 const city = layout()
 const axis = (p) => new Vector3(p.dx, 0, p.dz)
@@ -13,7 +14,7 @@ const move = (d) => ({ x: 0, z: 1, yaw: Math.atan2(d.x, -d.z), pitch: 0 })
 test('open passages admit sightlines and leave solid, grippable sides and ceilings', () => {
   assert.deepEqual(
     [0, 1, 2].map((i) => city.passages.filter((p) => p.tier === i).length),
-    [5, 8, 13]
+    [5, 7, 13]
   )
   for (const p of city.passages) {
     const d = axis(p),
@@ -32,11 +33,11 @@ test('open passages admit sightlines and leave solid, grippable sides and ceilin
     for (const s of [1, -1]) {
       const hit = ray(city.boxes, center, side.clone().multiplyScalar(s))
       assert.ok(hit.box.attach && city.walls.includes(hit.box))
-      assert.equal(hit.dist, opening * 0.5)
+      assert.ok(Math.abs(hit.dist - opening * 0.5) < 1e-6)
     }
     const target = anchor(city.boxes, center, move(d).yaw, Math.PI / 3)
     assert.ok(city.walls.includes(target.box))
-    assert.equal(target.point.y, p.y + clearance)
+    assert.ok(Math.abs(target.point.y - p.y - clearance) < 1e-6)
   }
 })
 
@@ -44,23 +45,35 @@ test('a runner can cross each entire route in both directions without a jump or 
   const upper = city.routes.filter((p) => p.tier)
   assert.equal(upper.length, 9)
   assert.ok(upper.some((r) => r.length > 320))
-  assert.equal(city.links.filter((b) => b.junction).length, 1)
   for (const r of city.routes)
-    for (const sign of [-1, 1])
-      for (const lane of [-1.6, 0, 1.6]) {
-        const d = axis(r).multiplyScalar(sign),
-          keys = move(d)
-        const start = new Vector3(r.x + lane * r.dz, r.y + 1, r.z - lane * r.dx)
-        if (sign < 0) start.addScaledVector(d, -r.length)
-        const a = newPlayer()
-        a.p.copy(start)
-        for (let i = 0; i < Math.ceil(r.length / (12 * STEP)) + 10; i++) {
-          advance(a, keys, city.boxes, STEP)
-          if (!a.ground || a.p.y !== r.y + 1 || a.wall) assert.fail('obstruction near ' + a.p.toArray())
-        }
-        const end = start.addScaledVector(d, r.length)
-        assert.ok(a.p.distanceTo(end) < 0.25, 'route ends early at ' + a.p.toArray())
+    for (const way of [-1, 1])
+      for (const side of [-1.6, 0, 1.6]) {
+        const { arrived, a } = follow(r, city.boxes, {
+          way,
+          side,
+          each(a, near) {
+            if (!a.ground || a.wall || Math.abs(a.p.y - near.y - 1) > 0.25)
+              assert.fail('obstruction near ' + round(a.p))
+          },
+        })
+        assert.ok(arrived, 'route ends early at ' + round(a.p))
       }
+})
+
+test('every footbridge, garden walk and spiral can be run from end to end', () => {
+  const [, corkscrew] = city.hubs
+  assert.ok(corkscrew.ring.list[0].y < 0.05 && corkscrew.ring.list.at(-1).y > 30, 'climbs from the pavement')
+  assert.ok(city.bridges.length > 20)
+  const labels = city.promenades.map((r) => r.label)
+  assert.ok(labels.includes('HIGH LINE') && labels.includes('HALO SPIRAL'))
+  for (const r of [...city.promenades, ...city.bridges, corkscrew.ring])
+    for (const way of [-1, 1]) {
+      const { arrived, a } = follow(r, city.boxes, {
+        way,
+        each: (a) => assert.ok(a.ground && !a.wall, (r.label ?? r.kind) + ' trips near ' + round(a.p)),
+      })
+      assert.ok(arrived, (r.label ?? r.kind) + ' stops at ' + round(a.p))
+    }
 })
 
 test('airborne traversal clears both ends of every arcade at swing speeds', () => {
@@ -97,7 +110,8 @@ test('the lift shortcut lands outside the opening, facing down the same level', 
     assert.equal(promenade(city, a.p), null)
     const keys = { x: 0, z: 1, yaw: exit.yaw, pitch: 0 }
     for (let i = 0; i < 110; i++) advance(a, keys, city.boxes, STEP)
-    assert.deepEqual(promenade(city, a.p), { tier: m.tier, label: 'PASSAGE' })
+    const { tier, label, y } = promenade(city, a.p)
+    assert.deepEqual({ tier, label, y }, { tier: m.tier, label: 'PASSAGE', y: m.y })
   }
 })
 

@@ -2,7 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 as V } from 'three'
 import { layout } from '../src/city.js'
-import { solid, drum, turned, press, ray, anchor, STEP, advance, newPlayer, REACH } from '../src/motion.js'
+import {
+  solid,
+  drum,
+  turned,
+  prism,
+  deck,
+  topAt,
+  press,
+  ray,
+  anchor,
+  STEP,
+  advance,
+  newPlayer,
+  REACH,
+} from '../src/motion.js'
 
 const controls = (extra = {}) => ({ yaw: 0, pitch: 0, x: 0, z: 1, swing: true, ...extra })
 const { boxes } = layout()
@@ -12,9 +26,16 @@ function checkSurface(hit, from) {
   assert.ok(box.attach)
   assert.ok(dist <= REACH)
   assert.ok(point.toArray().every((v, i) => v >= box.lo[i] - 1e-5 && v <= box.hi[i] + 1e-5))
-  const capped = [box.lo[1], box.hi[1]].some((y) => Math.abs(point.y - y) < 1e-5)
+  const capped = [box.lo[1], box.hi[1], topAt(box, point.x, point.z)].some(
+    (y) => Math.abs(point.y - y) < 1e-4
+  )
   if (box.r) assert.ok(capped || Math.abs(Math.hypot(point.x - box.x, point.z - box.z) - box.r) < 1e-5)
-  else if (box.turn !== undefined) assert.ok(capped || Math.abs(press(box, point, 0).depth) < 1e-5)
+  else if (box.sides) {
+    const over = box.sides.map(
+      ([nx, nz, lean, reach]) => nx * point.x + nz * point.z + lean * point.y - reach
+    )
+    assert.ok(capped || Math.abs(Math.max(...over)) < 1e-4)
+  } else if (box.turn !== undefined) assert.ok(capped || Math.abs(press(box, point, 0).depth) < 1e-5)
   else
     assert.ok(
       point.toArray().some((v, i) => Math.abs(v - box.lo[i]) < 1e-5 || Math.abs(v - box.hi[i]) < 1e-5)
@@ -132,5 +153,65 @@ test('round and rotated walls stop rays and runners at their true surface', () =
       assert.ok(press(box, a.p, 0.39).depth < 0.02)
     }
     assert.ok(a.p.y > 1.4, 'climbs the wall')
+  }
+})
+
+test('leaning and wedge-shaped walls are solid exactly where they are drawn', () => {
+  // A triangle that leans in towards a smaller one at the top.
+  const base = [
+      [-9, -30],
+      [0, -14],
+      [9, -30],
+    ],
+    top = [
+      [-3, -28],
+      [0, -22],
+      [3, -28],
+    ]
+  const wedge = prism(base, 0, 40, true, top)
+  const north = new V(0, 0, -1)
+  // The front edge starts 14 m away and has moved 4 m back halfway up.
+  assert.ok(Math.abs(ray([wedge], new V(0, 0.001, 0), north).dist - 14) < 0.01)
+  assert.ok(Math.abs(ray([wedge], new V(0, 20, 0), north).dist - 18) < 1e-6)
+  assert.equal(ray([wedge], new V(7, 20, 0), north), null)
+  for (const x of [-4, 0, 4]) {
+    const a = newPlayer()
+    a.p.set(x, 1, -8)
+    for (let i = 0; i < 120; i++) {
+      advance(a, controls({ swing: false }), [wedge], STEP)
+      assert.ok(press(wedge, a.p, 0.39).depth < 0.05)
+    }
+  }
+})
+
+test('boots follow a ramp both ways and step over a kerb, but not over a wall', () => {
+  const edge = (z) => [
+    [-3, z],
+    [3, z],
+  ]
+  // Up three metres in ten, along the flat, then down again.
+  const ramp = [
+    deck(edge(-5), edge(-15), 0, 3),
+    deck(edge(-15), edge(-25), 3, 3),
+    deck(edge(-25), edge(-35), 3, 0),
+  ]
+  const a = newPlayer()
+  a.p.set(0, 1, 0)
+  let high = 0
+  for (let i = 0; i < 3.4 / STEP; i++) {
+    advance(a, controls({ swing: false }), ramp, STEP)
+    assert.ok(a.ground, 'left the ground at ' + a.p.z)
+    high = Math.max(high, a.p.y)
+  }
+  assert.ok(Math.abs(high - 4) < 1e-6 && a.p.z < -36 && Math.abs(a.p.y - 1) < 1e-6)
+  for (const [height, over] of [
+    [0.25, true],
+    [0.6, false],
+  ]) {
+    const b = newPlayer()
+    b.p.set(0, 1, 0)
+    const kerb = solid(0, height / 2, -8, 6, height, 4, false)
+    for (let i = 0; i < 1.4 / STEP; i++) advance(b, controls({ swing: false }), [kerb], STEP)
+    assert.equal(b.p.z < -11, over, height + ' m')
   }
 })

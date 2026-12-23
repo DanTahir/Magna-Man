@@ -1,14 +1,17 @@
 import { atmosphere } from './atmosphere.js'
 import { architecture } from './architecture.js'
+import { cascades } from './cascade.js'
 import * as T from 'three'
 import { ray } from './motion.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { ground } from './ground.js'
+import { masonry } from './masonry.js'
 import { rng } from './city.js'
 import { mood, castSun, SUN } from './mood.js'
 import { shops } from './shops.js'
 import { skylife } from './skylife.js'
 
-import { skyFrag, vWorld, facade, road } from './skyline.js'
+import { skyFrag, vWorld, vGround, facade, road } from './skyline.js'
 function signs(scene, towers, random) {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
@@ -39,20 +42,47 @@ function signs(scene, towers, random) {
   const tex = new T.CanvasTexture(canvas)
   tex.colorSpace = T.SRGBColorSpace
   const geos = []
+  const column = (g, idx) => {
+    const uv = g.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setX(i, (idx + 0.015 + uv.getX(i) * 0.97) / 8)
+    return g
+  }
+  // A lit box hung out from the wall, readable from both ends of the street.
+  function blade(face, t, y, h) {
+    const w = h / 5.4,
+      g = column(new T.BoxGeometry(w, h, 0.2), Math.floor(random() * 8))
+    const uv = g.attributes.uv
+    // The thin sides of the box borrow a plain dark patch of the atlas.
+    for (let i = 0; i < 16; i++) uv.setXY(i, 0.06, 0.86)
+    const [x, z, angle] = face.at(t, w / 2 + 0.34)
+    geos.push(g.rotateY(angle + Math.PI / 2).translate(x, y, z))
+  }
   for (const b of towers) {
-    if (b.passages || b.marketSide !== undefined || random() > 0.34 || b.h < 25) continue
+    const tall = b.hi[1]
+    if (b.passages || b.marketSide !== undefined || b.lo[1] > 1) continue
+    if (b.cluster || b.podium) {
+      for (const face of b.faces) {
+        if (face.length < 7 || random() > (b.cluster ? 0.62 : 0.3)) continue
+        const count = b.cluster ? 1 + Math.floor(random() * 3) : 1
+        for (let i = 0; i < count; i++) {
+          const h = 3.6 + random() * 4.4,
+            y = 6.6 + h / 2 + random() * Math.max(0, tall - h - 8)
+          if (y + h / 2 < tall - 0.4) blade(face, (random() - 0.5) * (face.length - 3), y, h)
+        }
+      }
+    }
+    if (b.podium || random() > 0.34 || b.h < 25) continue
     const idx = Math.floor(random() * 8)
     const h = Math.min(26, b.h * 0.74),
       w = h / 5.6
-    const g = new T.PlaneGeometry(w, h)
-    const uv = g.attributes.uv
-    for (let i = 0; i < uv.count; i++) uv.setX(i, (idx + 0.015 + uv.getX(i) * 0.97) / 8)
-    const angle = random() > 0.54 ? 0 : Math.PI / 2,
-      s = random() > 0.5 ? 1 : -1
-    const x = angle ? b.x + s * (b.w / 2 + 0.86) : b.x - b.w * 0.28
-    const z = angle ? b.z - b.d * 0.28 : b.z + s * (b.d / 2 + 0.86)
-    g.rotateY(angle + (s < 0 ? Math.PI : 0)).translate(x, b.hi[1] - h * 0.62, z)
-    geos.push(g)
+    const face = b.faces[Math.floor(random() * b.faces.length)]
+    if (face.length < w + 4) continue
+    const [x, z, angle] = face.at(-face.length * 0.28, 0.86)
+    geos.push(
+      column(new T.PlaneGeometry(w, h), idx)
+        .rotateY(angle)
+        .translate(x, tall - h * 0.62, z)
+    )
   }
   scene.add(new T.Mesh(mergeGeometries(geos), new T.MeshBasicMaterial({ map: tex })))
 }
@@ -103,183 +133,168 @@ export function environment(scene, city, assets, renderer) {
   sky.renderOrder = -1
   scene.add(sky)
   const rnd = rng(74),
-    geos = []
-  // Distance along each wall, so window bays stay square to rotated facades.
-  function measure(g) {
-    const p = g.attributes.position,
-      n = g.attributes.normal,
-      run = new Float32Array(p.count)
-    for (let i = 0; i < p.count; i++) run[i] = p.getX(i) * n.getZ(i) - p.getZ(i) * n.getX(i)
-    g.setAttribute('run', new T.BufferAttribute(run, 1))
-  }
-  const bays = [2.21, 1.62, 2.21, 2.8, 2.21]
-  function shell({ x, z, r0, r1, w, d, y0, y1, turn }, type, seed, style, top, caps = true) {
-    if (w) {
-      const g = new T.BoxGeometry(w, y1 - y0, d)
-      g.rotateY(turn || 0).translate(x, (y0 + y1) / 2, z)
-      g.setAttribute('data', new T.Float32BufferAttribute(Array(24).fill([seed, top, type, style]).flat(), 4))
-      measure(g)
-      geos.push(g)
-      return
-    }
-    const count = Math.max(12, Math.round((2 * Math.PI * Math.max(r0, r1)) / bays[style]))
-    const pos = [],
-      nor = [],
-      uv = [],
-      run = [],
-      index = []
-    const slope = (r0 - r1) / (y1 - y0)
-    for (let i = 0; i < count; i++) {
-      const at = [i, i + 1].map((k) => (k / count) * Math.PI * 2),
-        m = (at[0] + at[1]) / 2,
-        first = pos.length / 3
-      for (const [k, a] of at.entries())
-        for (const [r, y] of [
-          [r0, y0],
-          [r1, y1],
-        ]) {
-          pos.push(x + Math.sin(a) * r, y, z + Math.cos(a) * r)
-          nor.push(Math.sin(m), slope, Math.cos(m))
-          uv.push(0, 0)
-          run.push((i + k) * bays[style])
-        }
-      index.push(first, first + 2, first + 1, first + 1, first + 2, first + 3)
-    }
-    if (caps)
-      for (const [r, y, s] of [
-        [r0, y0, -1],
-        [r1, y1, 1],
-      ]) {
-        const first = pos.length / 3
-        for (let i = 0; i < count; i++) {
-          const a = (i / count) * Math.PI * 2 * s
-          pos.push(x + Math.sin(a) * r, y, z + Math.cos(a) * r)
-          nor.push(0, s, 0)
-          uv.push(0, 0)
-          run.push(0)
-          if (i > 1) index.push(first, first + i - 1, first + i)
-        }
-      }
-    const g = new T.BufferGeometry()
-    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
-    g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3))
-    g.normalizeNormals()
-    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
-    g.setAttribute('run', new T.Float32BufferAttribute(run, 1))
-    g.setAttribute(
-      'data',
-      new T.Float32BufferAttribute(Array(run.length).fill([seed, top, type, style]).flat(), 4)
-    )
-    g.setIndex(index)
-    geos.push(g)
+    mesh = masonry()
+  // Slab edges every few storeys, with a lit band under the most prominent.
+  const ledges = {
+    drum: 5,
+    bullet: 6,
+    waist: 5,
+    twins: 9,
+    saucer: 4,
+    prism: 7,
+    eye: 6,
+    screw: 4,
+    twist: 6,
+    braid: 8,
+    ripple: 1,
+    jenga: 3,
+    basalt: 99,
+    lily: 4,
+    crescent: 4,
+    pixel: 6,
+    sail: 3,
+    petals: 6,
+    orb: 2,
+    wheel: 4,
+    halo: 3,
+    shard: 0,
+    crystal: 0,
+    leaners: 0,
+    cleft: 0,
   }
   for (const f of city.forms) {
     const { seed, style, top, floor, plates, name } = f
-    for (const p of plates) shell(p, 0, seed, style, top)
-    // Slab edges every few storeys, and a lit band under the most prominent.
-    const every =
-      {
-        drum: 5,
-        bullet: 6,
-        waist: 5,
-        twins: 9,
-        saucer: 4,
-        prism: 7,
-        crates: 5,
-        steps: 5,
-        eye: 6,
-        screw: 4,
-        twist: 6,
-      }[name] ?? 5
-    const seen = new Set()
+    const frame = { c: Math.cos(f.turn ?? 0), s: Math.sin(f.turn ?? 0) }
+    const every = ledges[name] ?? 5
+    // Landmarks and cranes stand in the middle of these.
+    const roof =
+      name === 'halo' ? 2 : /^(drum|twist|screw|prism|waist|crates|saucer|lily|petals)$/.test(name) ? 1 : 0
     for (const p of plates) {
-      const tall = p.y1 - p.y0
+      mesh.piece(p, Object.assign([seed, top, p.kind ?? 0, style], { roof }), { frame })
+      if (p.kind) continue
+      if (!every) {
+        // Leaning towers are drawn in light along their edges.
+        const at = ([x, z], y) => new T.Vector3(x, y, z)
+        p.ring.forEach((a, i) => {
+          const b = p.crown[i],
+            next = p.crown[(i + 1) % p.crown.length]
+          mesh.edge(at(a, p.y0), at(b, p.y1), 0.17, [seed, p.y1, 3, style])
+          mesh.edge(at(b, p.y1), at(next, p.y1), 0.13, [seed, p.y1, 3, style])
+        })
+        continue
+      }
       for (let y = p.y1; y > p.y0 + 0.5; y -= floor) {
         const n = Math.round((top - y) / floor)
         if (n % every || (name === 'twins' && p.w)) continue
-        const grow = (extra, y0, y1) => {
-          const t = (y - p.y0) / tall
-          const r = p.w ? undefined : p.r0 + (p.r1 - p.r0) * t + extra
-          return { ...p, r0: r, r1: r, w: p.w && p.w + extra * 2, d: p.d && p.d + extra * 2, y0, y1 }
-        }
-        shell(grow(0.42, y - 0.34, y + 0.12), 2, seed, style, y + 0.12)
-        if (n % (every * 2) === 0) shell(grow(0.46, y - 0.52, y - 0.4), 3, seed, style, y, false)
-        seen.add(n)
+        const deep = name === 'ripple' ? 1.05 : 0.42
+        const cornice = [seed, y + 0.12, 2, style]
+        if (y > p.y1 - 0.01) Object.assign(cornice, { roof, deck: 0 })
+        mesh.piece(p, cornice, { grow: deep, y0: y - 0.34, y1: y + 0.12, frame })
+        if (n % (every * 2) === 0 && (name !== 'ripple' || n % 6 === 0))
+          mesh.piece(p, [seed, y, 3, style], {
+            grow: deep + 0.04,
+            y0: y - 0.52,
+            y1: y - 0.4,
+            roof: false,
+            floor: false,
+            frame,
+          })
       }
     }
   }
   for (const [i, b] of city.gates.entries()) {
     const seed = rnd(),
       style = [4, 2, 0][i % 3]
-    block(b.x, b.y, b.z, b.w, b.h, b.d, 0, seed, style, b.hi[1])
-    for (const y of [b.lo[1] - 0.3, b.hi[1] - 0.27])
-      block(b.x, y, b.z, b.w + 0.1, 0.6, b.d + 0.9, 2, seed, style)
-    block(b.x, b.lo[1] - 0.66, b.z, b.w - 1, 0.12, b.d + 0.95, 3, seed, style)
+    const slab = (y, w, h, d, kind) =>
+      mesh.box(b.x, y, b.z, w, h, d, [seed, y + h / 2, kind, style], b.turn ?? 0)
+    slab(b.y, b.lw, b.h, b.ld, 0)
+    for (const y of [b.lo[1] - 0.3, b.hi[1] - 0.27]) slab(y, b.lw + 0.7, 0.6, b.ld + 0.7, 2)
+    slab(b.lo[1] - 0.66, b.lw + 0.2, 0.12, b.ld + 0.2, 3)
   }
-  function block(x, y, z, w, h, d, type = 0, seed = rnd(), style = Math.floor(seed * 5), top = y + h / 2) {
-    const g = new T.BoxGeometry(w, h, d).translate(x, y, z)
-    const data = []
-    for (let i = 0; i < 24; i++) data.push(seed, top, type, style)
-    g.setAttribute('data', new T.Float32BufferAttribute(data, 4))
-    measure(g)
-    geos.push(g)
-  }
+  // Each quarter builds in its own materials. The avenue keeps its first five.
+  const quarter = ({ u, v }) =>
+    Math.abs(u) < 100 && v < 100
+      ? [0, 1, 2, 3, 4]
+      : u > 0 && v > 100
+        ? [11, 1, 8, 11, 3]
+        : v > 0
+          ? [9, 8, 1, 11, 3]
+          : u > 0
+            ? [4, 10, 5, 0, 6]
+            : [3, 6, 9, 0, 10]
   const districts = new Map()
   for (const b of city.towers) {
-    const { x, y, z, w, h, d } = b
-    const key = x + ':' + z
-    if (!districts.has(key)) districts.set(key, Math.floor(rnd() * 5))
-    b.style = districts.get(key)
+    if (!districts.has(b.slot)) districts.set(b.slot, quarter(b)[Math.floor(rnd() * 5)])
+    b.style ??= districts.get(b.slot)
     b.shopSeed = rnd()
     // Use exactly the same structural pieces as collision, with a continuous
     // window grid and a single roofline across all floors and piers.
-    for (const part of b.parts ?? [b])
-      block(part.x, part.y, part.z, part.w, part.h, part.d, 0, b.shopSeed, b.style, b.hi[1])
+    const tag = [b.shopSeed, b.hi[1], 0, b.style]
+    tag.roof = Number(!b.cluster && Math.min(b.lw, b.ld) > 21)
+    if (b.ring) mesh.prism(b.ring, b.lo[1], b.hi[1], tag, { frame: { x: b.x, z: b.z, c: b.c, s: b.s } })
+    else
+      for (const p of b.parts ?? [b])
+        mesh.box(p.x, p.y, p.z, p.lw, p.h, p.ld, tag, b.turn ?? 0, { x: b.x, z: b.z, c: b.c, s: b.s })
   }
-  for (const b of city.decks) {
-    block(b.x, b.y, b.z, b.w, b.h, b.d, 2)
-    if (b.w > 400 || b.d > 400)
-      for (let k = -5; k <= 5; k++) {
-        block(
-          b.x + (b.w > 400 ? k * 52 + 12 : 0),
-          b.y / 2,
-          b.z + (b.d > 400 ? k * 52 + 12 : 0),
-          1.6,
-          b.y,
-          1.6,
-          2,
-          0.11
-        )
+  // The rest of New Meridian, across the water. Its towers come in every
+  // height, some tapered and some with masts, and part to let the sun set.
+  const crossing = city.viaducts.flatMap((v) => v.list.filter((_, i) => i % 4 === 0))
+  for (let i = -15; i <= 15; i++)
+    for (let j = -15; j <= 15; j++) {
+      if (Math.abs(i) <= 7 && Math.abs(j) <= 7) continue
+      // Nothing stands where the trains come across.
+      if (crossing.some((p) => Math.hypot(p.x - i * 55, p.z - j * 55) < 44)) continue
+      // Open water behind the great gate, all the way to the sun.
+      if (j < 0 && j > -14 && i > -1.7 && i < 1.3 - 0.17 * j) continue
+      const sunset = j < 0 && Math.abs(i + 0.4) < 3.6
+      const h = (24 + rnd() ** 1.35 * 202) * (sunset ? 0.34 : 1)
+      const x = i * 55 + (rnd() - 0.5) * 16,
+        z = j * 55 + (rnd() - 0.5) * 16,
+        w = 22 + rnd() * 19,
+        d = 19 + rnd() * 18,
+        turn = rnd() * 1.6
+      const tag = (top) => [rnd(), top, -1, Math.floor(rnd() * 5)]
+      if (rnd() < 0.24) {
+        const c = Math.cos(turn),
+          s = Math.sin(turn)
+        const ring = (k) =>
+          [
+            [-1, 1],
+            [1, 1],
+            [1, -1],
+            [-1, -1],
+          ].map(([a, b]) => ({ x: x + (a * w * c + b * d * s) * k, z: z + (b * d * c - a * w * s) * k }))
+        mesh.prism(ring(0.56), 0, h * 1.25, tag(h * 1.25), { crown: ring(0.1 + rnd() * 0.2), floor: false })
+        continue
       }
-  }
-  for (let i = -13; i <= 13; i++)
-    for (let j = -13; j <= 13; j++) {
-      if (Math.abs(i) <= 6 && Math.abs(j) <= 6) continue
-      const h = 24 + rnd() ** 1.35 * 202
-      block(i * 53, h / 2, j * 53, 22 + rnd() * 19, h, 19 + rnd() * 18, -1)
+      mesh.box(x, h / 2, z, w, h, d, tag(h), turn, undefined, { floor: false })
       if (rnd() < 0.61) {
         const crown = 9 + rnd() * 35
-        block(i * 53, h + crown / 2, j * 53, 13, crown, 16, -1)
-        block(i * 53 + 4, h + crown + 15, j * 53, 1.1, 30, 1.2, -1)
+        mesh.box(x, h + crown / 2, z, 13, crown, 16, tag(h + crown), turn, undefined, { floor: false })
+        mesh.box(x + 4, h + crown + 15, z, 1.1, 30, 1.2, tag(h + crown + 30), turn, undefined, {
+          floor: false,
+        })
       }
     }
   const facades = new T.Mesh(
-    mergeGeometries(geos),
+    mesh.geometry(),
     new T.ShaderMaterial({ uniforms, vertexShader: vWorld, fragmentShader: facade })
   )
   scene.add(facades)
   const lake = new T.WebGLRenderTarget(1280, 720, { type: T.HalfFloatType })
   const wet = { ...uniforms, puddle: { value: lake.texture }, reflected: { value: 0 } }
   const pavement = new T.Mesh(
-    new T.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2),
-    new T.ShaderMaterial({ uniforms: wet, vertexShader: vWorld, fragmentShader: road })
+    ground(),
+    new T.ShaderMaterial({ uniforms: wet, vertexShader: vGround, fragmentShader: road })
   )
+  pavement.frustumCulled = false
   const reflection = new T.PerspectiveCamera()
   scene.add(pavement)
   signs(scene, city.towers, rnd)
   shops(scene, city.towers)
   const { draw, casters, material } = architecture(scene, city, assets)
-  const life = skylife(scene, city, assets, material)
+  const life = skylife(scene, city, assets, material),
+    water = cascades(scene, city)
   castSun(renderer, facades, casters())
   const weather = atmosphere(scene, city)
   const lit = { value: 1 }
@@ -335,6 +350,7 @@ export function environment(scene, city, assets, renderer) {
     spill.intensity = menu ? 0 : 8.3 * (1 - T.MathUtils.smoothstep(closest, 11, 107))
     uniforms.time.value = t
     draw(camera, t)
+    water(t)
     life(camera, t, subject)
     wet.reflected.value = menu ? 0 : 1 - T.MathUtils.smoothstep(camera.position.y, 12, 42)
     if (wet.reflected.value > 0) {

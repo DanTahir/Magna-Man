@@ -45,6 +45,8 @@ vec3 haze(vec3 dir,float y){
   vec3 dark=mix(vec3(.047,.024,.058),vec3(.010,.017,.040),loft)+vec3(.012,.035,.052)*key;
   return mix(dusk,dark,night)+flash*vec3(.17,.21,.32)*(.3+.7*loft);
 }
+// Low ground far away has to fade into the foot of the sky, not into a dark band.
+float horizon(float dist){return 100.*smoothstep(260.,900.,dist);}
 float fogAt(float dist){return 1.-exp(-pow(dist*.0046,1.55));}
 `
 

@@ -77,10 +77,13 @@ export function lifts(city, audio) {
     gate.hidden = !here?.m.gate
     const path = here ? null : promenade(city, a.p)
     const tier = here?.m.tier ?? path?.tier
+    const height = Math.round(here?.m.y ?? path?.y ?? 0) + ' M'
     const text =
       tier === undefined
         ? 'NEW MERIDIAN'
-        : levels[tier].name.toUpperCase() + '  /  ' + (path?.label ?? levels[tier].y + ' M')
+        : path?.own
+          ? path.label + '  /  ' + height
+          : levels[tier].name.toUpperCase() + '  /  ' + (path?.label ?? height)
     if (last === text) return
     last = text
     title.textContent = text

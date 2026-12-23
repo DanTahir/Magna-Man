@@ -113,11 +113,10 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
       radio('SABLE', 'Stay close until its shielding drops, then hook it with F.')
     }
     if (n === 2) {
-      const places = [
-        [130, 52.6, 208],
-        [-208, 45, 130],
-        [286, 54, -52],
-      ]
+      const places = ['130,208', '-208,130', '286,-52'].map((at) => {
+        const roof = city.gates.find((b) => b.slot === 'gate ' + at)
+        return [roof.x, roof.hi[1], roof.z]
+      })
       list = places.map(([x, y, z], i) => {
         masts[i].position.set(x, y, z)
         pulse[i].position.set(x, y + 4.5, z)
@@ -158,7 +157,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     fight.reset(n === 0)
     open(n)
   }
-  function squad(at, types, team = 7) {
+  function squad(at, types, team = 7, area = undefined) {
     types.forEach((type, i) => {
       const a = (i / types.length) * Math.PI * 2 + 0.4,
         r = type === 'drone' ? 8 : 4.4
@@ -167,7 +166,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
         at.x + Math.cos(a) * r,
         at.y - 1 + (type === 'drone' ? 7 : 0),
         at.z + Math.sin(a) * r,
-        { team, i }
+        { team, i, area }
       )
     })
   }
@@ -288,8 +287,8 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     if (!ambush && wait < 0) {
       // Land the next squad on a flat roof within a few swings of the player.
       const roofs = city.gates
-        .map((b) => new V(b.x, b.hi[1] + 1.5, b.z))
-        .concat(sites.map((s) => new V(s[0], s[1] + 1, s[2])))
+        .map((b) => new V(b.x, b.hi[1] + 1, b.z))
+        .concat(sites.map((s) => Object.assign(new V(s[0], s[1] + 1, s[2]), { area: s.area })))
       const near = roofs.filter((p) => p.distanceTo(a.p) > 45 && p.distanceTo(a.p) < 220)
       if (near.length) {
         const at = near[Math.floor(Math.random() * near.length)]
@@ -299,7 +298,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
           ['sniper', 'rifle', 'rifle', 'drone', 'lancer'],
           ['heavy', 'heavy', 'drone', 'drone'],
         ]
-        squad(at, mix[Math.floor(Math.random() * mix.length)])
+        squad(at, mix[Math.floor(Math.random() * mix.length)], 7, at.area)
         ambush = { at }
         radio(
           'SABLE',

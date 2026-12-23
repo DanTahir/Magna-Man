@@ -1,15 +1,21 @@
 import * as T from 'three'
-import { ray, clamp, forward, press } from './motion.js'
+import { around, ray, clamp, forward, press } from './motion.js'
+import { warp } from './plan.js'
 import { walk, wrist } from './actors.js'
 import { stretch } from './effects.js'
 
 const V = T.Vector3
 const UP = new V(0, 1, 0)
+// The bridge over the avenue, a street corner and a low roof, with the room
+// each squad has to move about in.
 export const sites = [
   [0, 21, -78],
   [-52, 0, -52],
   [130, 34, -78],
-]
+].map(([u, y, v], i) => {
+  const [x, z] = warp(u, v)
+  return Object.assign([x, y, z], { area: { x, z, half: [8.3, 6, 9][i], depth: [3.6, 6, 9][i] } })
+})
 const palette = [0xff3457, 0xffc65b, 0x6fe9ff]
 // Rules for each opponent. Ranges are metres and times are seconds.
 export const roster = {
@@ -114,18 +120,30 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
   // Stand on the piece of city below, and stay a stride inside its edges.
   function footing(p) {
     let best = null
-    for (const b of boxes) {
-      if (b.velocity || Math.abs(b.hi[1] - (p.y - 1)) > 0.6) continue
+    for (const b of around(boxes, p.x, p.z)) {
+      if (b.velocity || b.climb || Math.abs(b.hi[1] - (p.y - 1)) > 0.6) continue
       if (press(b, p, 0).depth > 0 && (!best || b.w * b.d > best.w * best.d)) best = b
     }
     if (!best) return { x: p.x, z: p.z, half: 9, depth: 9 }
-    const inset = best.r || best.turn !== undefined ? 0.62 : 1
-    return {
-      x: best.x,
-      z: best.z,
-      half: Math.max(0.6, (best.w / 2) * inset - 1),
-      depth: Math.max(0.6, (best.d / 2) * inset - 1),
+    // The room to walk is square to the compass, so shrink it inside a turned roof.
+    let half = best.w / 2,
+      depth = best.d / 2
+    if (best.r) half = depth = best.r * 0.68
+    else if (best.sides) {
+      const room = best.sides.map(
+        ([nx, nz, lean, reach]) => reach - lean * best.hi[1] - nx * best.x - nz * best.z
+      )
+      half = depth = Math.max(0, Math.min(...room)) * 0.7
+    } else if (best.turn) {
+      const c = Math.abs(best.c),
+        s = Math.abs(best.s),
+        w = best.lw / 2,
+        d = best.ld / 2
+      const k = Math.min(w / (w * c + d * s), d / (w * s + d * c))
+      half = w * k
+      depth = d * k
     }
+    return { x: best.x, z: best.z, half: Math.max(0.6, half - 1), depth: Math.max(0.6, depth - 1) }
   }
   function spawn(type, x, y, z, { team = 3, i = foes.length, area, hidden = false, hp, follow } = {}) {
     const rules = roster[type]
@@ -202,7 +220,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
           {
             team,
             i,
-            area: { x: site[0], z: site[2], half: [8.3, 6, 10][team], depth: [2.65, 6, 10][team] },
+            area: site.area,
           }
         )
       )

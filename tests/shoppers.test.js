@@ -1,19 +1,25 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Frustum, Group, Matrix4, PerspectiveCamera } from 'three'
+import { verge } from '../src/ground.js'
 import { solid } from '../src/motion.js'
+import { path, through } from '../src/ribbons.js'
 import { maxWalkers, shopperRoutes, shoppers } from '../src/shoppers.js'
 
 const market = (tier, angle = 0, width = 26) => ({ x: 26, z: -10, angle, width, tier, y: tier * 21 })
 const street = shopperRoutes({})
+// A straight corridor, described by where it starts and which way it goes.
+const straight = ({ x, z, dx, dz, length, y, tier }) => ({
+  ...path([0, length / 2, length].map((d) => ({ x: x + dx * d, y, z: z + dz * d }))),
+  tier,
+})
 
 test('sidewalk circulation stays out of traffic even without markets', () => {
   for (const sector of street) {
     for (const p of sector.walkers) {
       for (const t of [0, 17, 64, 99]) {
         p.sample(t)
-        const curb = (v) => Math.abs(v - 52 * Math.round(v / 52))
-        assert.ok(Math.min(curb(p.position.x), curb(p.position.z)) > 6.5)
+        assert.ok(verge(p.position.x, p.position.z) > 6.9, 'in the road at ' + p.position.toArray())
       }
     }
   }
@@ -82,7 +88,7 @@ test('corridor traffic uses opposite lanes and turns smoothly inside both ends',
     { x: 78, z: 46, dx: 0, dz: -1, length: 141, tier: 2, y: 38 },
     { x: 34, z: -26, dx: -1, dz: 0, length: 41, tier: 1, y: 18 },
   ]
-  const sectors = shopperRoutes({ routes }).slice(street.length)
+  const sectors = shopperRoutes({ routes: routes.map(straight) }).slice(street.length)
   assert.equal(sectors.length, routes.length)
   for (const [i, { walkers }] of sectors.entries()) {
     const { x, z, dx, dz, length, y } = routes[i]
@@ -111,6 +117,37 @@ test('corridor traffic uses opposite lanes and turns smoothly inside both ends',
       }
       assert.ok(start && end)
     }
+  }
+})
+
+test('a crowd on a winding ramp climbs with it and keeps to its lanes', () => {
+  const line = path(
+    through(
+      [
+        [0, 4, 0],
+        [18, 6, -9],
+        [30, 11, 6],
+        [48, 15, 2],
+      ],
+      { step: 1.7 }
+    )
+  )
+  const [{ walkers }] = shopperRoutes({ routes: [{ ...line, tier: 1 }] }).slice(street.length)
+  assert.ok(walkers.length >= 3)
+  for (const p of walkers) {
+    let low = 99,
+      high = 0
+    p.sample(0)
+    for (let t = 0.1; t < 2.2 * line.length; t += 0.1) {
+      const before = p.position.clone()
+      p.sample(t)
+      const near = line.near(p.position.x, p.position.z)
+      assert.ok(near.d < 1.62 && Math.abs(near.y - p.position.y) < 0.12)
+      assert.ok(p.position.distanceTo(before) < 0.24)
+      low = Math.min(low, p.position.y)
+      high = Math.max(high, p.position.y)
+    }
+    assert.ok(low < 4.3 && high > 14.7)
   }
 })
 
@@ -154,7 +191,7 @@ test('dense promenades reuse a bounded pool and cull the whole crowd at altitude
 
 test('corridor openings reveal pedestrians while full tower walls occlude them', () => {
   // Isolate the tunnel from the surrounding street population.
-  const routes = [{ x: 500, z: 500, dx: 0, dz: -1, length: 42, tier: 2, y: 38 }]
+  const routes = [straight({ x: 500, z: 500, dx: 0, dz: -1, length: 42, tier: 2, y: 38 })]
   const towers = [solid(500, 40, 479, 32, 8, 46)]
   const walls = [490, 510].map((x) => solid(x, 40, 479, 12, 8, 46))
   assert.equal(preview({ routes, towers, walls })(500, 39, 504), 3)

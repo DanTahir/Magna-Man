@@ -1,14 +1,30 @@
-import { solid, drum, turned } from './motion.js'
+import { drum, prism, solid, turned } from './motion.js'
+import { centroid, spot } from './lots.js'
 
-// Everything that isn't a plain slab. Each form is a stack of floor plates. The
-// same plates drive the facade mesh, and short runs of them become collision,
+// Everything that isn't a plain slab. Most forms are a stack of floor plates and
+// a few are leaning solids. The same pieces drive the facade mesh and collision,
 // so a twisted tower twists for the player as well.
-const floors = [3.8, 3.42, 3.6, 3.15, 4]
+export const floors = [3.8, 3.42, 3.6, 3.15, 4, 4.2, 3.5, 5.2, 3.3, 3.4, 3.6, 3.3]
 const TAU = Math.PI * 2
 const mix = (a, b, t) => a + (b - a) * t
 const ease = (t) => t * t * (3 - 2 * t)
+const fract = (n) => n - Math.floor(n)
+const polar = (r, a) => [Math.sin(a) * r, Math.cos(a) * r]
+const poly = (n, r, turn = 0, x = 0, z = 0) =>
+  Array.from({ length: n }, (_, i) => {
+    const [px, pz] = polar(r, turn + (i / n) * TAU)
+    return [x + px, z + pz]
+  })
+const oval = (n, a, b, turn) =>
+  Array.from({ length: n }, (_, i) => {
+    const t = (i / n) * TAU,
+      x = a * Math.sin(t),
+      z = b * Math.cos(t)
+    return [x * Math.cos(turn) + z * Math.sin(turn), z * Math.cos(turn) - x * Math.sin(turn)]
+  })
 
-// Local plan at height t. Return one or more masses: a round one has r.
+// Local plan at height t. Return one or more masses: a round one has r, a
+// polygon has a ring, and anything else is a rectangle.
 const plans = {
   drum: () => [{ r: 13.4 }],
   bullet: (t) => [{ r: 14.2 * Math.sqrt(Math.max(0.05, 1 - Math.max(0, t - 0.34) ** 2 * 1.9)) }],
@@ -55,254 +71,329 @@ const plans = {
       k.side ? { w, d: side, z: s * (14.5 - side / 2) } : { w: side, d, x: s * (14.5 - side / 2) }
     )
   },
+  // Three shafts plaited round an open core, tied together by sky lobbies.
+  braid: (t, k, n) => {
+    const a = k.turn + k.spin * t * 4.4
+    const list = [0, 1, 2].map((i) => {
+      const [x, z] = polar(8.2 - 1.6 * Math.sin(t * Math.PI), a + (i * TAU) / 3)
+      return { r: 5.7 - 1.1 * t, x, z }
+    })
+    if (n % 8 === 6) list.push({ r: 8.6 - 1.6 * t })
+    return list
+  },
+  // Oval floors that turn a little on every storey, so each balcony overhangs.
+  ripple: (t, k) => [
+    { ring: oval(20, 14.6 - 1.8 * t, 9.6 - 1.4 * t, k.turn + k.spin * (0.25 * Math.sin(t * 7) + t * 2.1)) },
+  ],
+  // Three bars one way, three the other. There is air all the way through.
+  jenga: (t, k, n) => {
+    const g = Math.floor(n / 3),
+      flip = (g + k.side) % 2
+    return [-1, 0, 1].flatMap((i) => {
+      if (fract(Math.sin(g * 7.3 + i * 2.7 + k.seed * 40) * 91.7) < 0.17 && g > 1) return []
+      const slide = 2.4 * Math.sin(g * 1.9 + i * 2.1 + k.seed * 9)
+      return [flip ? { w: 25, d: 5.8, x: slide, z: i * 9.4 } : { w: 5.8, d: 25, x: i * 9.4, z: slide }]
+    })
+  },
+  // Hexagonal shafts packed like cooled basalt, every one a different height.
+  basalt: (t, k) => {
+    const list = []
+    for (let q = -2; q <= 2; q++)
+      for (let r = Math.max(-2, -q - 2); r <= Math.min(2, 2 - q); r++) {
+        const x = 5.92 * (q + r / 2),
+          z = 5.127 * r,
+          far = Math.hypot(x, z) / 12
+        const h = 1 - 0.62 * far ** 1.4 - 0.34 * fract(Math.sin(q * 12.9 + r * 78.2 + k.seed * 31) * 437.5)
+        if (t < Math.max(0.16, h) || (!q && !r))
+          list.push({ ring: poly(6, 3.418, 0, x, z), key: q + ':' + r })
+      }
+    return list
+  },
+  // A slim stem with garden decks growing out on alternate sides.
+  lily: (t, k, n) => {
+    const g = Math.floor(n / 4),
+      list = [{ r: 5.1 }]
+    if (n % 4 < 2 && g && t < 0.97) {
+      const [x, z] = polar(5.6, g * 2.2 * k.spin + k.turn)
+      list.push({ r: 9.4 - 2.2 * t + 1.1 * Math.sin(g * 2.6), x, z })
+    }
+    return list
+  },
+  // A curved street wall whose roofline climbs along the bend like a ramp.
+  crescent: (t, k) => {
+    const list = []
+    for (let i = 0; i < 9; i++) {
+      if (t > 0.34 + (0.66 * (i + 1)) / 9) continue
+      const a = k.turn + k.spin * (i - 4.5) * 0.46,
+        b = a + k.spin * 0.46
+      const ring = [polar(15.6, a), polar(15.6, b), polar(7.2, b), polar(7.2, a)]
+      list.push({
+        ring,
+        seams: [...(i < 8 && t <= 0.34 + (0.66 * (i + 2)) / 9 ? [1] : []), ...(i ? [3] : [])],
+        key: i,
+      })
+    }
+    return list
+  },
+  // A plain slab with a ribbon of missing rooms winding all the way up it.
+  pixel: (t, k, n) => {
+    const list = [{ w: 14.4, d: 14.4 }]
+    const rim = [
+      [-2, -2],
+      [-1, -2],
+      [0, -2],
+      [1, -2],
+      [2, -2],
+      [2, -1],
+      [2, 0],
+      [2, 1],
+      [2, 2],
+      [1, 2],
+      [0, 2],
+      [-1, 2],
+      [-2, 2],
+      [-2, 1],
+      [-2, 0],
+      [-2, -1],
+    ]
+    for (const [i, [x, z]] of rim.entries()) {
+      const g = Math.floor(n / 2)
+      const wind = fract(i / 16 - g * 0.043 * k.spin + k.seed)
+      const ragged = fract(Math.sin(i * 41.3 + g * 17.9 + k.seed * 77) * 913.1)
+      if (wind < 0.2 + 0.16 * ragged && t > 0.1 && t < 0.94) continue
+      list.push({ w: 4.8, d: 4.8, x: x * 4.8, z: z * 4.8, key: i })
+    }
+    return list
+  },
+  // A straight mast at the back and a full belly that catches the wind.
+  sail: (t, k) => {
+    const deep = 21 * Math.sqrt(Math.max(0.03, 1 - t ** 2.1)) + 3
+    const w = 26 - 9 * t ** 2
+    const ring = [
+      [-w / 2, -11.5],
+      [w / 2, -11.5],
+    ]
+    for (let i = 0; i <= 6; i++) {
+      const s = 1 - i / 3
+      ring.push([(s * w) / 2, -11.5 + deep * (0.24 + 0.76 * Math.cos((s * Math.PI) / 2.6) ** 1.2)])
+    }
+    return [{ ring: k.spin > 0 ? ring : ring.map(([x, z]) => [-x, -z]) }]
+  },
+  // Four petals that open towards the top.
+  petals: (t, k) =>
+    [0, 1, 2, 3].map((i) => {
+      const a = k.turn + k.spin * t * 0.9 + (i * TAU) / 4
+      const [x, z] = polar(5.6 + 3.3 * t * t, a)
+      return { r: 7.2 - 1.3 * Math.sin(t * Math.PI * 0.9), x, z }
+    }),
+  slab: () => [{ w: 13, d: 27 }],
+  orb: (t) => [{ r: t < 0.12 ? 8 : 16.4 * Math.sqrt(Math.max(0.06, 1 - ((t - 0.56) / 0.455) ** 2)) }],
+  // A tall wheel standing on its rim. The hub is open to the sky.
+  wheel: (t, k) => {
+    const y = t * 2 - 1,
+      half = 15.4 * Math.sqrt(Math.max(0.09, 1 - y * y)),
+      gap = 8.4 * Math.sqrt(Math.max(0, 1 - (y / 0.56) ** 2))
+    if (gap < 1.4) return [k.side ? { w: 12.4, d: half * 2 } : { w: half * 2, d: 12.4 }]
+    return [-1, 1].map((s) => {
+      const mid = (s * (half + gap)) / 2,
+        size = half - gap
+      return k.side ? { w: 12.4, d: size, z: mid } : { w: size, d: 12.4, x: mid }
+    })
+  },
+}
+// Solids with sloping walls. Each piece has a ring at the bottom and one on top.
+const scale = (ring, s, x = 0, z = 0) => ring.map(([a, b]) => [x + (a - x) * s, z + (b - z) * s])
+const shift = (ring, x, z) => ring.map(([a, b]) => [a + x, b + z])
+const bar = (w, d, x = 0, z = 0) => [
+  [x - w / 2, z + d / 2],
+  [x + w / 2, z + d / 2],
+  [x + w / 2, z - d / 2],
+  [x - w / 2, z - d / 2],
+]
+const solids = {
+  // Four slivers that taper to points at different heights.
+  shard: (k, h) => {
+    const c = 0.9
+    return [
+      [bar(12.6, 14.4, -7.2 - c, 5.6), -1.5, -0.6, 0.12, 1],
+      [bar(13.2, 12.4, 6.8 + c, 7.2), 1.8, 0.6, 0.16, 0.86],
+      [bar(12.6, 13, -6.9 - c, -8.4 - c), -1.2, -1.8, 0.18, 0.78],
+      [bar(13.4, 15, 6.9 + c, -7.4), 1.2, -1.2, 0.1, 0.94],
+    ].map(([ring, x, z, tip, tall]) => ({ ring, crown: scale(ring, tip, x, z), y0: 0, y1: h * tall }))
+  },
+  // Cut gemstones stacked point to base, each turned against the last.
+  crystal: (k, h) => {
+    const base = poly(6, 13, k.turn).map(([x, z], i) => [x * (i % 2 ? 1.08 : 0.94), z * (i % 3 ? 1 : 1.1)])
+    const cuts = [0, 0.16, 0.42, 0.72, 1],
+      size = [0.8, 1.08, 0.86, 0.98, 0.3],
+      lean = [0, 0.8, -1.4, 1.6, 3.4]
+    return cuts.slice(1).map((c, i) => ({
+      ring: shift(scale(base, size[i]), lean[i] * k.sx, lean[i] * 0.4 * k.sz),
+      crown: shift(scale(base, size[i + 1]), lean[i + 1] * k.sx, lean[i + 1] * 0.4 * k.sz),
+      y0: h * cuts[i],
+      y1: h * c,
+    }))
+  },
+  // Two slabs lean in until they nearly touch, with a street of air between.
+  leaners: (k, h) => {
+    const list = []
+    for (const s of [-1, 1]) {
+      const low = bar(10.4, 21, s * 9.4, s * 2),
+        high = shift(low, -s * 8.2, 0)
+      list.push({ ring: low, crown: high, y0: 0, y1: h * (s > 0 ? 1 : 0.9) })
+    }
+    // A glazed hall joins them two thirds of the way up.
+    list.push({ ring: bar(9.4, 9, 0, 0), crown: bar(6.2, 9, 0, 0), y0: h * 0.58, y1: h * 0.68 })
+    return k.side
+      ? list.map((p) => ({
+          ...p,
+          ring: p.ring.map(([x, z]) => [z, -x]),
+          crown: p.crown.map(([x, z]) => [z, -x]),
+        }))
+      : list
+  },
+  // One block torn down the middle. The halves lean apart above a deep slot.
+  cleft: (k, h) => {
+    const turn = 0.32 * k.spin
+    const half = (s) => [
+      [s * 2.1 - 14 * Math.sin(turn), 14],
+      [s * 14.4, 14],
+      [s * 14.4, -14],
+      [s * 2.1 + 14 * Math.sin(turn), -14],
+    ]
+    return [-1, 1].map((s) => {
+      const low = half(s)
+      const high = low.map(([x, z], i) => (i === 0 || i === 3 ? [x + s * 5.4, z] : [x, z]))
+      return { ring: low, crown: high, y0: 0, y1: h * (s === k.sx ? 1 : 0.8) }
+    })
+  },
 }
 // How many plates may share one collision piece before the error shows.
-const smooth = new Set(['bullet', 'waist', 'twins'])
-const run = { twist: 1, screw: 1, bullet: 2, waist: 2, saucer: 2, twins: 2 }
+const smooth = new Set(['bullet', 'waist', 'twins', 'saucer', 'orb', 'petals'])
+const run = {
+  twist: 1,
+  screw: 1,
+  bullet: 2,
+  waist: 2,
+  saucer: 2,
+  twins: 2,
+  petals: 2,
+  braid: 2,
+  ripple: 2,
+  sail: 2,
+  wheel: 1,
+}
+export const tapered = new Set(Object.keys(solids))
 
+// A form in its own frame, carried into the world by its lot's position and turn.
 export function massing(name, spec) {
-  const { x, z, base, top, style, seed } = spec
+  const { x, z, base, top, style, seed, turn = 0, size = 1 } = spec
+  const frame = { x, z, c: Math.cos(turn), s: Math.sin(turn) }
   const h = floors[style]
-  const count = Math.max(3, Math.floor((top - base) / h))
-  const start = top - count * h
   const k = {
     seed,
     turn: seed * 0.9,
     spin: seed > 0.5 ? 1 : -1,
-    side: (seed * 10) % 1 > 0.5,
+    side: spec.side ?? (seed * 10) % 1 > 0.5,
     sx: seed > 0.5 ? 1 : -1,
     sz: (seed * 4) % 1 > 0.5 ? 1 : -1,
   }
+  const place = (ring) => ring.map(([a, b]) => spot(frame, a * size, b * size))
+  if (solids[name]) {
+    const plates = solids[name](k, top - base).map((p, n) => {
+      const ring = place(p.ring),
+        crown = place(p.crown)
+      const [cx, cz] = centroid(
+        ring.map(([x, z], i) => ({ x: (x + crown[i][0]) / 2, z: (z + crown[i][1]) / 2 }))
+      )
+      return { ring, crown, y0: base + p.y0, y1: base + p.y1, x: cx, z: cz, n }
+    })
+    const boxes = plates.map((p) => prism(p.ring, p.y0, p.y1, true, p.crown))
+    return { name, ...spec, turn, size, floor: h, count: Math.floor((top - base) / h), plates, boxes }
+  }
+  const count = Math.max(3, Math.floor((top - base) / h))
+  const start = top - count * h
   const plates = [],
     hull = []
   let open = []
+  const local = (t, n) =>
+    plans[name](t, k, n).map((m) => {
+      const [px, pz] = spot(frame, (m.x || 0) * size, (m.z || 0) * size)
+      const out = { ...m, x: px, z: pz }
+      if (m.r) out.r = m.r * size
+      if (m.w)
+        Object.assign(out, {
+          w: m.w * size,
+          d: m.d * size,
+          turn: turn || m.turn ? turn + (m.turn ?? 0) : undefined,
+        })
+      if (m.ring) {
+        out.ring = place(m.ring)
+        const [cx, cz] = centroid(out.ring.map(([x, z]) => ({ x, z })))
+        out.x = cx
+        out.z = cz
+      }
+      return out
+    })
+  const alike = (a, b) =>
+    ['r', 'w', 'd', 'x', 'z', 'turn', 'key'].every((f) =>
+      typeof a[f] === 'string' || typeof b[f] === 'string'
+        ? a[f] === b[f]
+        : Math.abs((a[f] ?? 0) - (b[f] ?? 0)) < 0.02
+    ) &&
+    !a.ring === !b.ring &&
+    (!a.ring ||
+      a.ring.every(
+        ([x, z], i) => b.ring[i] && Math.abs(x - b.ring[i][0]) + Math.abs(z - b.ring[i][1]) < 0.02
+      )) &&
+    String(a.seams) === String(b.seams)
+  const skins = []
   for (let n = 0; n < count; n++) {
     const y0 = n ? start + n * h : base,
       y1 = start + (n + 1) * h
-    const list = plans[name]((n + 0.5) / count, k, n).map((m) => ({
-      ...m,
-      x: x + (m.x || 0),
-      z: z + (m.z || 0),
-      y0,
-      y1,
-    }))
+    const list = local((n + 0.5) / count, n).map((m) => ({ ...m, y0, y1 }))
     // Curved shells slope between floors. Everything else rises plumb.
     const curved = smooth.has(name)
-    const lower = curved && plans[name](n / count, k, n),
-      upper = curved && plans[name]((n + 1) / count, k, n)
-    plates.push(
-      ...list.map((m, i) => ({ ...m, n, r0: lower ? lower[i].r : m.r, r1: upper ? upper[i].r : m.r }))
-    )
-    const same = (a, b) =>
-      ['r', 'w', 'd', 'x', 'z', 'turn'].every((f) => Math.abs((a[f] ?? 0) - (b[f] ?? 0)) < 0.02)
-    const fits =
-      open.length === list.length &&
-      (list.every((m, i) => same(m, open[i])) || (run[name] && n % run[name] !== 0))
-    if (fits) open.forEach((o, i) => ((o.y1 = y1), (o.r = o.r && Math.max(o.r, list[i].r))))
-    else {
+    const lower = curved && local(n / count, n),
+      upper = curved && local((n + 1) / count, n)
+    for (const [i, m] of list.entries()) {
+      const p = { ...m, n, r0: lower ? lower[i].r : m.r, r1: upper ? upper[i].r : m.r }
+      // Join identical neighbours so a plumb shaft is a single piece of facade.
+      const last = skins.findLast((o) => Math.abs(o.y1 - y0) < 1e-6 && alike(o, p))
+      if (last && (!p.r || p.r0 === p.r1)) last.y1 = y1
+      else skins.push(p)
+      plates.push(p)
+    }
+    if (run[name]) {
+      const fits = open.length === list.length && n % run[name] !== 0
+      if (fits) open.forEach((o, i) => ((o.y1 = y1), (o.r = o.r && Math.max(o.r, list[i].r))))
+      else {
+        hull.push(...open)
+        open = list.map((m) => ({ ...m }))
+      }
+    } else {
+      // Every shaft keeps growing for as long as its outline stays the same.
+      const next = list.map((m) => {
+        const i = open.findIndex((o) => alike(o, m))
+        if (i < 0) return { ...m }
+        const [o] = open.splice(i, 1)
+        o.y1 = y1
+        return o
+      })
       hull.push(...open)
-      open = list.map((m) => ({ ...m }))
+      open = next
     }
   }
   hull.push(...open)
-  // Join identical neighbours so a plumb shaft is a single piece of facade.
-  const skins = []
-  for (const p of plates) {
-    const last = skins.findLast(
-      (o) => o.y1 === p.y0 && ['r0', 'r1', 'w', 'd', 'x', 'z', 'turn'].every((f) => o[f] === p[f])
-    )
-    if (last && (p.w || p.r0 === p.r1)) last.y1 = p.y1
-    else skins.push({ ...p })
-  }
-  const boxes = hull.map(({ r, w, d, turn, x, z, y0, y1 }) => {
+  const boxes = hull.map(({ r, w, d, ring, seams, turn, x, z, y0, y1 }) => {
     const y = (y0 + y1) / 2,
       H = y1 - y0
+    if (ring) return prism(ring, y0, y1, true, undefined, seams)
     return r
       ? drum(x, y, z, r, H)
       : turn === undefined
         ? solid(x, y, z, w, H, d)
         : turned(x, y, z, w, H, d, turn)
   })
-  return { name, ...spec, floor: h, count, plates: skins, boxes }
-}
-
-// Hand-composed landmarks first, then a mix weighted by neighbourhood.
-const heroes = new Map(
-  Object.entries({
-    '78,-78': ['twist', 171],
-    '26,-130': ['bullet', 118],
-    '-26,-130': ['prism', 74],
-    '130,-130': ['screw', 158],
-    '234,-78': ['drum', 128],
-    '-182,-130': ['waist', 96],
-    '-26,-234': ['twist', 104],
-    '-130,26': null,
-    '78,234': ['bullet', 96],
-    '-78,234': ['screw', 139],
-    '-182,130': ['saucer', 126],
-    '286,130': ['twist', 146],
-    '286,-26': ['eye', 122],
-    '-26,-286': ['eye', 98],
-    '234,286': ['twins', 132],
-    '-130,286': ['drum', 104],
-    '-182,286': ['twins', 118],
-    '130,-26': null,
-    '182,-182': ['crates', 82],
-    '286,26': ['crates', 104],
-    '78,-286': ['twins', 121],
-    '182,-286': ['waist', 97],
-    '-286,-26': ['eye', 104],
-    '-130,234': ['bullet', 126],
-    '286,182': ['steps', 132],
-    '130,234': ['prism', 78],
-    '182,286': ['saucer', 88],
-  })
-)
-const quarters = [
-  // north-west hill, north-east finance, south-west works, south-east old town
-  ['crates', 'steps', 'prism', 'drum', 'crates'],
-  ['twist', 'bullet', 'eye', 'screw', 'steps'],
-  ['waist', 'drum', 'twins', 'saucer', 'steps'],
-  ['crates', 'crates', 'steps', 'prism', 'twins'],
-]
-// Lots whose exact silhouette the opening flight, combat or crowns depend on.
-const kept = new Set(['130,-78', '-26,-182', '-130,-182', '-78,-130', '-26,-26', '26,26', '-78,26', '130,26'])
-
-export function reshape(city, random) {
-  const { towers, boxes, plazas } = city
-  const forms = []
-  const lots = new Map()
-  for (const b of towers) {
-    const key = b.x + ',' + b.z
-    if (!lots.has(key)) lots.set(key, [])
-    lots.get(key).push(b)
-  }
-  const drop = (list, b) => list.splice(list.indexOf(b), 1)
-  function clear(stack) {
-    for (const b of stack) {
-      drop(towers, b)
-      drop(boxes, b)
-    }
-  }
-  function raise(name, spec) {
-    const f = massing(name, spec)
-    forms.push(f)
-    boxes.push(...f.boxes)
-    return f
-  }
-
-  // The Arcology fills four lots. Both streets and the train run through its
-  // base, and an open well drops sunlight down through the middle.
-  const hub = { x: -156, z: -52, y: 31 }
-  const quads = [
-    [-182, -78],
-    [-130, -78],
-    [-182, -26],
-    [-130, -26],
-  ]
-  for (const [x, z] of quads) {
-    const stack = lots.get(x + ',' + z)
-    clear(stack)
-    lots.delete(x + ',' + z)
-    const leg = solid(x, hub.y / 2, z, 32, hub.y, 32)
-    leg.podium = true
-    towers.push(leg)
-    boxes.push(leg)
-  }
-  const arcology = {
-    name: 'arcology',
-    ...hub,
-    style: 3,
-    seed: 0.62,
-    floor: 3.15,
-    plates: [],
-    boxes: [],
-    gardens: [],
-  }
-  const tiers = 7
-  arcology.top = hub.y + tiers * 5 * 3.15
-  for (let t = 0; t < tiers; t++) {
-    const outer = 86 - t * 7.6,
-      well = 25 + t * 1.6
-    const y0 = hub.y + t * 5 * 3.15,
-      y1 = y0 + 5 * 3.15
-    const band = (outer - well) / 2,
-      mid = (outer + well) / 4
-    for (const s of [-1, 1]) {
-      // Alternate which pair of wings spans the corners.
-      const [a, b] = t % 2 ? [outer, well] : [well, outer]
-      for (const [x, z, w, d] of [
-        [0, s * mid, a, band],
-        [s * mid, 0, band, b],
-      ]) {
-        const wing = { x: hub.x + x, z: hub.z + z, w, d, y0, y1 }
-        arcology.boxes.push(solid(wing.x, (y0 + y1) / 2, wing.z, w, y1 - y0, d))
-        for (let n = 0; n < 5; n++)
-          arcology.plates.push({ ...wing, y0: y0 + n * 3.15, y1: y0 + (n + 1) * 3.15, n: t * 5 + n })
-      }
-    }
-    for (const sx of [-1, 1])
-      for (const sz of [-1, 1])
-        arcology.gardens.push([hub.x + sx * (outer / 2 - 2), y1, hub.z + sz * (outer / 2 - 2 - (t % 3) * 6)])
-  }
-  arcology.gardens.splice(-4)
-  forms.push(arcology)
-  boxes.push(...arcology.boxes)
-
-  for (const [key, stack] of lots) {
-    const ground = stack.find((b) => !b.lo[1])
-    if (ground.marketSide !== undefined || ground.passages || ground.parts || kept.has(key)) continue
-    const { x, z } = ground
-    const height = Math.max(...stack.map((b) => b.hi[1]))
-    const seed = random(),
-      pick = random()
-    const hero = heroes.get(key)
-    if (!hero && (pick < 0.2 || (Math.abs(x) < 30 && z < 0))) continue
-    const list = quarters[Number(x > 0) + 2 * Number(z > 0)]
-    const name = hero?.[0] ?? list[Math.floor(pick * 7919) % list.length]
-    const top = hero?.[1] ?? Math.max(42 + ((seed * 13) % 1) * 52, height * (0.95 + seed * 0.5))
-    clear(stack)
-    const base = 9.6 + 3.2 * Math.floor(seed * 3)
-    const podium = solid(x, base / 2, z, ground.w, base, ground.d)
-    podium.podium = true
-    towers.push(podium)
-    boxes.push(podium)
-    raise(name, { x, z, base, top, seed, style: Math.floor(pick * 977) % 5 })
-  }
-
-  // Inhabited gateways span the outer avenues, several storeys above traffic.
-  const gates = []
-  for (const [x, z, across, y, h] of [
-    [-208, 130, 1, 27, 18],
-    [-208, -286, 1, 24, 14.4],
-    [208, 286, 1, 33, 21.6],
-    [208, -182, 1, 30, 18],
-    [-286, 208, 0, 25, 14.4],
-    [130, 208, 0, 31, 21.6],
-    [286, -52, 0, 36, 18],
-    [-234, 0, 0, 22, 14.4],
-    [104, 234, 1, 26, 14.4],
-  ]) {
-    const b = solid(x, y + h / 2, z, across ? 34 : 17, h, across ? 17 : 34)
-    const clash = [
-      ...city.decks,
-      ...city.links.map((l) => l.box),
-      ...city.crossings.map((c) => c.box),
-      ...city.markets.map((m) => m.deck).filter(Boolean),
-    ]
-    if (clash.some((o) => [0, 1, 2].every((i) => b.lo[i] < o.hi[i] + 3 && b.hi[i] > o.lo[i] - 3))) continue
-    b.gateway = true
-    gates.push(b)
-    boxes.push(b)
-  }
-  city.forms = forms
-  city.gates = gates
-  city.walls = city.walls
-    .filter((b) => boxes.includes(b))
-    .concat(
-      towers.filter((b) => b.podium),
-      forms.flatMap((f) => f.boxes),
-      gates
-    )
-  return city
+  return { name, ...spec, turn, size, floor: h, count, plates: skins, boxes }
 }

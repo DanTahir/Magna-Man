@@ -3,6 +3,7 @@ import { createServer } from 'vite'
 import { pathToFileURL } from 'node:url'
 import { existsSync, mkdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
+import { steady } from './helpers.js'
 
 const live = process.argv.includes('--live')
 // SLOW=25 VIEW=480x300 lets a machine without a graphics card run the same checks.
@@ -21,6 +22,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ viewport: { width, height } })
   page.setDefaultTimeout(30000 * slow)
+  await steady(page)
   const errors = []
   page.on('pageerror', (e) => {
     errors.push(e.message)
@@ -211,11 +213,14 @@ try {
     await visitMarkets('offline')
     await visitPassage('offline')
     await page.click('#start')
+    // Off the corner of the roof and down to the crossing.
     await page.keyboard.down('d')
+    await page.keyboard.down('w')
     await page.waitForFunction(() => Number(document.getElementById('hp').textContent) < 100, null, {
       timeout: 6000 * slow,
     })
     await page.keyboard.up('d')
+    await page.keyboard.up('w')
     await frames(8)
     await page.screenshot({ path: 'test-output/street.png' })
     await page.mouse.down({ button: 'right' })

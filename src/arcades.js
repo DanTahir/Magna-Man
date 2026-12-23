@@ -73,48 +73,5 @@ export function arcades(scene, city, place, panel, assets) {
     }
     for (let i = 1; i < bays; i++) piece('Rib' + tier, 0, 0, (i * length) / bays - half)
   }
-  for (const p of city.links) {
-    const { piece, box } = frame(p)
-    const { width, length, tier } = p
-    const edge = width / 2 - 0.14,
-      half = length / 2
-    const strip = neon[tier],
-      metal = rail[tier]
-    box('ledge', 0, -0.534, 0, width, 1.061, length)
-    if (p.junction) {
-      // Four cabinets face inward, leaving both routes open.
-      for (const s of [-1, 1])
-        for (const t of [-1, 1]) {
-          const u = s * 5.37,
-            v = t * 5.37
-          box('frame', u, 0.119, v, 2.86, 0.238, 2.86)
-          box(strip, u, 0.164, v, 2.9, 0.043, 2.9)
-          box('ledge', u, 0.27, v, 2.66, 0.066, 2.66)
-          piece('Stand1', u, 0.303, v, Math.atan2(-s, -t), 0.82, 0.82, 0.82)
-        }
-      continue
-    }
-    const count = Math.ceil(length / 3.1),
-      pitch = length / count
-    for (const s of [-1, 1]) {
-      const u = edge * s
-      box(metal, u, -0.72, 0, 0.38, 0.54, length)
-      box(strip, u, -0.32, 0, 0.41, 0.137, length)
-      box('frame', u, 0.135, 0, 0.255, 0.27, length)
-      for (const h of [0.43, 0.92]) box(metal, u, h, 0, 0.125, 0.09, length)
-      box(strip, u, 0.84, 0, 0.072, 0.046, length)
-      for (let i = 0; i <= count; i++) {
-        const v = i * pitch - half
-        box('frame', u, 0.47, v, 0.182, 0.95, 0.156)
-        if (i === count) continue
-        const angle = Math.atan2(1.19, pitch)
-        const diag = Math.hypot(1.19, pitch)
-        piece('slab', u, -1.44, v + pitch / 2, -Math.PI / 2, diag, 0.15, 0.16, (i % 2 ? 1 : -1) * angle)
-      }
-      box('ledge', u, -2.04, 0, 0.29, 0.214, length)
-      box(strip, u, -2.14, 0, 0.16, 0.036, length)
-    }
-    for (let i = 0; i <= count; i += 2) box('frame', 0, -1.023, i * pitch - half, width, 0.263, 0.249)
-  }
   return passageSurfaces(scene, city, assets)
 }

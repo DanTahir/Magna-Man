@@ -67,7 +67,7 @@ export function marketDistrict(scene, city, place, assets) {
       block(tier === i ? accent : 'ledge', lift + (i - 1) * 0.36, 3.207, 0.579, 0.272, 0.08, 0.042)
     if (tier < 2) {
       // Light wells link levels vertically beside the lift shaft.
-      const gap = tier === 0 ? 11.62 : 13.62
+      const gap = m.floors[tier + 1] - m.y - 6.38
       const mid = 5.16 + gap * 0.5
       block('ledge', lift, mid, 0.08, 3.41, gap, 0.28)
       for (const s of [-1, 1]) {
@@ -77,7 +77,7 @@ export function marketDistrict(scene, city, place, assets) {
         for (let i = m.gate ? 2 : 1; i < 4; i++)
           block('ledge', s * edge * 0.48, 5.16 + i * gap * 0.25, 0.124, edge - 0.27, 0.13, 0.45)
       }
-      for (let i = 0; i < 10; i++)
+      for (let i = 0; i < (gap - 1.2) / 1.08; i++)
         block(
           i < 3 ? (tier ? 'cyan' : 'hot') : 'slab',
           lift,
@@ -128,26 +128,15 @@ export function marketDistrict(scene, city, place, assets) {
       }
     }
   }
-  for (const { a, tier, span } of city.crossings) {
-    const m = city.markets[a * 3 + tier]
-    const color = tier === 1 ? 'cyan' : 'jade'
-    panel(m, 0, 0.008, depth + span / 2, 5.6, span, 3, 0)
-    object(m, 'ledge', 0, -0.376, depth + span / 2, 0, 5.6, 0.73, span)
-    for (const s of [-1, 1]) {
-      for (const y of [-0.49, 0.41, 0.855])
-        object(m, 'frame', s * 2.73, y, depth + span / 2, 0, 0.125, 0.098, span)
-      object(m, color, s * 2.78, -0.36, depth + span / 2, 0, 0.11, 0.089, span)
-      for (let j = 0; j <= 4; j++)
-        object(m, 'bronze', s * 2.73, 0.398, depth + (j * span) / 4, 0, 0.144, 0.877, 0.18)
-    }
-  }
   for (const [i, p] of city.plazas.entries()) {
-    const m = { ...p, y: 0, tier: i, angle: 0, s: 0, c: 1 }
-    panel(m, 0, 0.007, 0, 34, 34, 4, 0)
+    const m = { x: p.x, z: p.z, y: 0, tier: i, angle: p.turn, s: p.s, c: p.c }
+    const rim = Math.min(13, p.half - 2)
+    panel(m, 0, 0.007, 0, p.half * 2, p.half * 2, 4, p.open ? 0 : rim)
+    if (p.open) continue
     for (let j = 0; j < 4; j++) {
-      m.angle = (j * Math.PI) / 2
-      m.s = Math.round(Math.sin(m.angle))
-      m.c = Math.round(Math.cos(m.angle))
+      m.angle = p.turn + (j * Math.PI) / 2
+      m.s = Math.sin(m.angle)
+      m.c = Math.cos(m.angle)
       for (const side of [-1, 1]) {
         object(m, 'frame', side * 1.32, 0.24, 4.82, 0, 0.27, 0.48, 0.81)
       }

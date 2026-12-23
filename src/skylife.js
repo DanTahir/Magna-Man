@@ -1,9 +1,12 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { wet } from './cascade.js'
 import { rng } from './city.js'
 import { mood, lightGLSL } from './mood.js'
-import { solid } from './motion.js'
+import { turned } from './motion.js'
 import { movers } from './movers.js'
+import { centre, corner, lane } from './plan.js'
+import { spot } from './lots.js'
 
 const V = T.Vector3
 // Layers over each street. The lowest clears the gateways and the highest
@@ -18,27 +21,33 @@ export function flights() {
       for (const [n, y] of layers.entries())
         for (const s of [-1, 1]) {
           if (random() < 0.2 + n * 0.07) continue
-          // The Arcology stands across these two streets.
+          // The Arcology stands across two streets and leans out over a third.
           if (y < 150 && i * 52 === (across ? -52 : -156)) continue
+          if (y < 80 && !across && i === -4) continue
           const count = n < 2 ? 4 : 3,
             speed = 15 + n * 5 + random() * 4
           for (let j = 0; j < count; j++)
             list.push({
-              across,
+              line: centre(across, i * 52),
               s,
-              lane: i * 52 + s * (3.4 + n * 0.5),
+              side: s * (3.4 + n * 0.5),
               y: y + (across ? 5.5 : 0) + s * 1.1,
               speed,
-              offset: (j / count + random() * 0.17) * 700,
+              offset: (j / count + random() * 0.17) * 676,
               heavy: random() < 0.24,
               paint: Math.floor(random() * 6),
             })
         }
   return list
 }
+const spare = {}
+// Sets a position and returns the direction of travel.
 export function fly(c, t, out) {
-  const u = (((t * c.speed + c.offset) % 700) - 350) * c.s
-  return out.set(c.across ? u : c.lane, c.y + Math.sin(t * 0.7 + c.offset) * 0.35, c.across ? c.lane : u)
+  const at = lane(c.line, (((t * c.speed + c.offset) % 676) - 338) * c.s, c.side, spare)
+  out.set(at.x, c.y + Math.sin(t * 0.7 + c.offset) * 0.35, at.z)
+  at.tx *= c.s
+  at.tz *= c.s
+  return at
 }
 
 export function skylife(scene, city, assets, material) {
@@ -198,14 +207,11 @@ export function skylife(scene, city, assets, material) {
   }
 
   // Rooftop searchlights come up as the sun goes down.
-  const lamps = [
-    [-156, 146, -52],
-    [78, 172, -78],
-    [234, 129, -78],
-    [-78, 140, 234],
-    [286, 147, 130],
-    [130, 160, -130],
-  ]
+  const lamps = city.forms
+    .filter(
+      (f) => f.name === 'arcology' || ['78,-78', '234,-78', '-78,234', '286,130', '130,-130'].includes(f.slot)
+    )
+    .map((f) => [f.x, f.top + 1, f.z])
   const cone = new T.CylinderGeometry(9, 0.5, 190, 24, 1, true).translate(0, 95, 0)
   const rays = new T.InstancedMesh(
     cone,
@@ -236,14 +242,14 @@ export function skylife(scene, city, assets, material) {
     far.count = 0
     ranked.length = 0
     for (const c of cars) {
-      fly(c, t, at)
+      const way = fly(c, t, at)
       if (focus) {
         const d = at.distanceToSquared(focus)
         if (d < 34 ** 2) ranked.push([d, c])
       }
       const d = at.distanceToSquared(camera.position)
       if (d > 480 ** 2 || !frustum.intersectsSphere(sphere)) continue
-      matrix.makeRotationY(c.across ? (-Math.PI / 2) * c.s : c.s > 0 ? Math.PI : 0).setPosition(at)
+      matrix.makeRotationY(Math.atan2(-way.tx, -way.tz)).setPosition(at)
       const mesh = d < 150 ** 2 ? near[+c.heavy] : far
       if (mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, matrix)
     }
@@ -256,10 +262,12 @@ export function skylife(scene, city, assets, material) {
         b.velocity.set(0, 0, 0)
         continue
       }
-      fly(c, t, at)
+      const way = fly(c, t, at)
       const [w, h, l] = c.heavy ? [2.6, 2.9, 7] : [2.1, 1.35, 5]
-      b.move(at.x, at.y + h / 2 - (c.heavy ? 0.15 : 0.2), at.z, c.across ? l : w, h, c.across ? w : l)
-      b.velocity.set(c.across ? c.speed * c.s : 0, 0, c.across ? 0 : c.speed * c.s)
+      const e = Math.abs(way.tx),
+        n = Math.abs(way.tz)
+      b.move(at.x, at.y + h / 2 - (c.heavy ? 0.15 : 0.2), at.z, w * n + l * e, h, w * e + l * n)
+      b.velocity.set(way.tx * c.speed, 0, way.tz * c.speed)
     }
     for (const s of ships) {
       const a = s.phase + t * 0.018
@@ -311,37 +319,54 @@ export function skylife(scene, city, assets, material) {
 // Water tanks, dishes, ducting and planting for roofs that carry no landmark.
 export function roofscape(city, place) {
   const random = rng(616)
-  const add = (name, x, y, z, yaw, w, h, d, k = 1) => {
-    place(name, x, y, z, yaw, k, k, k)
-    const turn = Math.abs(Math.sin(yaw)) > 0.7
-    city.boxes.push(solid(x, y + (h * k) / 2, z, (turn ? d : w) * k, h * k, (turn ? w : d) * k, false))
+  // Everything here is measured in the frame of the roof it stands on.
+  const add = (b, name, u, v, y, yaw, w, h, d, k = 1) => {
+    const [x, z] = spot(b, u, v),
+      turn = yaw + (b.turn ?? 0)
+    place(name, x, y, z, turn, k, k, k)
+    city.boxes.push(turned(x, y + (h * k) / 2, z, w * k, h * k, d * k, turn, false))
   }
   for (const b of city.towers) {
     const top = b.hi[1]
-    if (b.podium || top >= 60 || city.towers.some((o) => o !== b && o.x === b.x && o.z === b.z && o.y > b.y))
-      continue
-    if ((b.x === 130 && b.z === -78) || (Math.abs(b.x) === 26 && Math.abs(b.z) < 60)) continue
-    if (random() < 0.8) add('Tank', b.x + 8, top, b.z + 7, random() * 6, 3.7, 5.6, 3.7, 0.85 + random() * 0.4)
-    if (random() < 0.7) add('Dish', b.x + 8, top, b.z - 8, random() * 6, 2.2, 3.8, 2.2, 1 + random() * 0.6)
-    if (random() < 0.45) add('Mast', b.x - 9, top, b.z - 9, random() * 6, 1.4, 15, 1.4)
-    if (random() < 0.75) add('Pipes', b.x - 1, top, b.z - 9.5, Math.PI / 2, 2.8, 0.6, 8)
-    if (random() < 0.35) add('Planter', b.x, top, b.z + 12, 0, 5.2, 0.9, 1.7)
+    if (b.capped || b.podium || top >= 60 || b.slot === '130,-78') continue
+    if (Math.abs(b.u) === 26 && Math.abs(b.v) < 60) continue
+    const w = b.lw / 2,
+      d = b.ld / 2
+    if (Math.min(w, d) < 4.6) continue
+    const big = Math.min(w, d) > 11
+    if (random() < 0.8)
+      add(
+        b,
+        'Tank',
+        w * 0.56,
+        d * 0.48,
+        top,
+        random() * 6,
+        3.7,
+        5.6,
+        3.7,
+        (big ? 0.85 : 0.6) + random() * 0.3
+      )
+    if (random() < 0.7)
+      add(b, 'Dish', w * 0.6, -d * 0.56, top, random() * 6, 2.2, 3.8, 2.2, 1 + random() * 0.5)
+    if (random() < 0.45) add(b, 'Mast', -w * 0.66, -d * 0.66, top, random() * 6, 1.4, 15, 1.4)
+    if (big && random() < 0.75) add(b, 'Pipes', -1, -d * 0.64, top, Math.PI / 2, 2.8, 0.6, 8)
+    if (big && random() < 0.5) add(b, 'Hedge', 0, d * 0.8, top, 0, 5.2, 0.9, 1.7)
   }
   for (const b of city.gates)
-    for (const s of [-1, 1]) {
-      const across = b.w > b.d
+    for (const s of [-1, 1])
       add(
-        'Planter',
-        b.x + (across ? s * 9 : 0),
+        b,
+        'Hedge',
+        b.across ? s * 11 : 0,
+        b.across ? 0 : s * 11,
         b.hi[1],
-        b.z + (across ? 0 : s * 9),
-        across ? 0 : Math.PI / 2,
+        b.across ? 0 : Math.PI / 2,
         5.2,
         0.9,
         1.7,
         1.2
       )
-    }
   for (const f of city.forms) {
     if (f.name !== 'arcology') continue
     for (let t = 0; t < 6; t++) {
@@ -349,29 +374,25 @@ export function roofscape(city, place) {
         y = f.y + (t + 1) * 5 * 3.15
       for (const s of [-1, 1])
         for (let j = -2; j <= 2; j++) {
-          add('Planter', f.x + j * 12.5, y, f.z + s * half, 0, 5.2, 0.9, 1.7)
-          add('Planter', f.x + s * half, y, f.z + j * 12.5, Math.PI / 2, 5.2, 0.9, 1.7)
+          if (j || !wet(s > 0 ? 0 : 2)) add(f, 'Hedge', j * 12.5, s * half, y, 0, 5.2, 0.9, 1.7)
+          if (j || !wet(s > 0 ? 1 : 3)) add(f, 'Hedge', s * half, j * 12.5, y, Math.PI / 2, 5.2, 0.9, 1.7)
         }
     }
   }
-  // Covered market boats, moored clear of every bridge.
-  for (let i = -5; i <= 5; i++) {
-    const x = i * 52 + 26 + (i % 2) * 5,
-      z = 104 + (i % 2 ? 2.4 : -2.4)
-    add('Barge', x, -0.35, z, Math.PI / 2, 3.4, 3.9, 13.4, 0.92)
+  // Covered market boats, moored clear of every bridge and footbridge.
+  const water = centre(true, 104)
+  for (const [i, u] of [-286, -182, -26, 78, 182, 286].entries()) {
+    const at = lane(water, u + (i % 2) * 5, i % 2 ? 2.4 : -2.4)
+    const yaw = Math.atan2(at.tx, at.tz)
+    place('Barge', at.x, -0.35, at.z, yaw, 0.92, 0.92, 0.92)
+    city.boxes.push(turned(at.x, 1.44, at.z, 3.13, 3.59, 12.3, yaw, false))
   }
   // One lamp on each corner. The road shader paints the matching pools of light.
   for (let i = -5; i <= 5; i++)
     for (let j = -5; j <= 5; j++)
       for (const s of [-1, 1]) {
-        const x = i * 52 + s * 8.2,
-          z = j * 52 - s * 8.2
-        if (
-          city.boxes.some(
-            (b) => b.lo[1] < 7 && x > b.lo[0] - 1 && x < b.hi[0] + 1 && z > b.lo[2] - 1 && z < b.hi[2] + 1
-          )
-        )
-          continue
-        place('Lamp', x, 0, z, s > 0 ? Math.PI / 2 : -Math.PI / 2)
+        if (i === -4 && j === -4) continue
+        const p = corner(i * 52, j * 52, s, -s, 8.2)
+        place('Lamp', p.x, 0, p.z, (s > 0 ? Math.PI / 2 : -Math.PI / 2) + p.turn)
       }
 }

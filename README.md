@@ -8,7 +8,24 @@ New Meridian, 2089. Halcyon Dynamics wants its stolen suit back. Break the squad
 
 Magna-Man shapes iron through touch. His wrist dispensers feed an unlimited supply of dust into a tether, a blade or a burst of rounds. A line only pulls once it has hold of something solid, so there is no swinging in open air. The suit cushions landings and hits, but some of the force always gets through.
 
-![Swinging past curved towers and air traffic](docs/swing.jpg)
+![Swinging up the opening avenue at sunset](docs/swing.jpg)
+
+## New since 0.6
+
+New Meridian has been laid out again from the ground up.
+
+- **Streets that bend.** Only the opening avenue still runs straight. Whole neighbourhoods turn and curve, four blocks close into a circus around the Halo, and a pedestrian cut runs corner to corner through Koi Court. Traffic, rails and the canal follow every bend.
+- **Wilder towers.** There are 27 kinds of sculpted tower: braided, petalled, rippling, leaning, stacked, crystal, basalt and more. Each quarter builds in its own materials, from honeycomb glass and living walls to the brick lanes of the old town.
+- **Walkways at every height.** No two blocks share a floor level, so the paths between them curve, climb and dip. Walk the Halo Spiral, the High Line, a park moored between three towers, arched canal bridges and 28 footbridges, each with its own shape.
+- **A city that looks lived in.** Waterfalls run down the Arcology. Below it there are street trees, cafés, kiosks, fire escapes, washing lines, cranes, ferries, moving billboards, and trains that leave on cable-stayed bridges across the bay.
+
+![The Halo and its spiral walkway, ringed by the circus](docs/circus.jpg)
+
+![Swinging around a braided tower](docs/braid.jpg)
+
+![Running along the High Line](docs/walkway.jpg)
+
+![New Meridian at night](docs/night.jpg)
 
 ## New in 0.6
 
@@ -63,11 +80,13 @@ Finish the story, or pick **Free roam** from the pause menu. Green rings start t
 
 ![Koi Court at night](docs/court.jpg)
 
-The three shopping levels, express lifts and walkways through towers from 0.4 and 0.5 are all still here: Lantern Row on the street, Circuit Walk at 18 m and Canopy Gardens at 38 m.
+The three shopping levels, express lifts and walkways through towers from 0.4 and 0.5 are all still here. Lantern Row is on the street. Each block sets its own height for the other two, so Circuit Walk sits between 13 and 24 m up and Canopy Gardens between 31 and 50 m.
 
 ![Lantern Row in the rain](docs/street.jpg)
 
 ![The canal](docs/canal.jpg)
+
+![A pedestrian street in the old town](docs/oldtown.jpg)
 
 ## Two editions
 
@@ -102,6 +121,7 @@ blender -b --factory-startup --python-exit-code 1 -P art/blender/landmarks.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/market.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/arcades.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/skylife.py
+blender -b --factory-startup --python-exit-code 1 -P art/blender/metropolis.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/people.py -- /path/to/human_base_meshes_bundle.blend
 ```
 
@@ -111,7 +131,10 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 
 ## How it works
 
-- [Forms](src/forms.js) describes each tower as a stack of floor plates. The same plates build the facade and the collision. [Motion](src/motion.js) handles boxes, rotated boxes and cylinders, and runs a 120 Hz simulation that is interpolated for display.
+- [Plan](src/plan.js) draws the city on a square grid and then bends it. Streets, facades, traffic, rails and water all go through the same function, so they curve together. [Lots](src/lots.js) turns each bent block into an outline, and [Ground](src/ground.js) paves the streets between them.
+- [Quarters](src/quarters.js) chooses what stands on each block. [Forms](src/forms.js) describes a tower as a stack of floor plates or a few leaning solids. The same pieces build the facade and the collision. [Motion](src/motion.js) handles boxes, rotated boxes, cylinders, leaning prisms and ramps, and runs a 120 Hz simulation that is interpolated for display.
+- [Network](src/network.js) gives every block its own floor heights. [Ribbons](src/ribbons.js) are the curved walkways between them: one list of samples drives the solid deck, the mesh and the crowds. [Walks](src/walks.js) lays them out and [Walkways](src/walkways.js) draws their rails, arches and cables.
+- [Furnish](src/furnish.js) sets out trees, cafés, lanterns, cranes and ferries. [Cascade](src/cascade.js) runs the waterfalls and [Broadcast](src/broadcast.js) draws the moving billboards.
 - [Mood](src/mood.js) holds the sun, haze and hour for every hand-written material, and renders one shadow map of the whole district at startup. [Film](src/film.js) adds contact shading, light shafts, bloom, a filmic curve and edge smoothing. Resolution adapts when frames run slow.
 - [Skylife](src/skylife.js) flies the traffic, airships and holograms. A few collision boxes follow the vehicles nearest the player.
 - [Fight](src/fight.js) runs every opponent, [Boss](src/boss.js) runs WARDEN, and [Missions](src/missions.js) runs the story, trials, cores and saved progress. [Routes](src/routes.js) lays out the trials and the courier chase.
@@ -120,7 +143,7 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 
 ## Check a change
 
-- `npm test` checks the models, building forms and their collision, traffic lanes, trial gates, the canal, movement, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat and mission reset.
+- `npm test` checks the models, the bent street plan, building forms and their collision, clearances over every walkway, street furniture, traffic lanes, trial gates, the canal, movement, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat and mission reset.
 - `npm run test:browser` uses Playwright with Microsoft Edge by default. Set `BROWSER_CHANNEL` to another installed Chromium channel if needed. On a machine without a graphics card, add `SLOW=25 VIEW=480x300`. Build first to test both editions offline with networking disabled. Pass `npm run test:browser -- --live` to check the published site. Screenshots go to `test-output/`.
 - `npm run test:traversal` uses the production build. It measures frame intervals, minimum render width, top speed and tether state over a nine-second swing at 1920 × 1080. Run `npm run build` first.
 - Open the game with `#bench` on the end of the address to time full frames on your graphics card at 1080p and 1440p.

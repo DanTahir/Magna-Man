@@ -54,7 +54,20 @@ function model(name) {
     }
     return joints
   }
-  return { size, rig }
+  // A module built from several parts, counted together.
+  function total(key) {
+    const node = nodes.get(key)
+    assert.ok(node, name + ' missing ' + key)
+    const count = (n) =>
+      (n.mesh === undefined
+        ? 0
+        : gltf.meshes[n.mesh].primitives.reduce((sum, p) => sum + gltf.accessors[p.indices].count, 0)) +
+      (n.children ?? []).reduce((sum, i) => sum + count(gltf.nodes[i]), 0)
+    const sum = count(node)
+    assert.ok(sum > 0 && sum % 3 === 0, key + ' is empty')
+    return sum
+  }
+  return { size, rig, total }
 }
 
 const limbs = (...bones) => bones.flatMap((bone) => [bone + 'L', bone + 'R'])
@@ -102,4 +115,19 @@ test('the market kit contains whole storefronts, freestanding stalls and a flowe
 test('each passage has its own Blender gate and structural rib', () => {
   const { size } = model('arcades')
   for (const tier of [0, 1, 2]) for (const name of ['Gate', 'Rib']) size(name + tier)
+})
+
+test('the metropolis kit has every piece the streets ask for, and lighter trees for far away', () => {
+  const { total } = model('metropolis')
+  const source = readFileSync(new URL('../src/furnish.js', import.meta.url), 'utf8')
+  // Names passed straight to `place` or `even`, minus those from older kits.
+  const older = new Set(['Sakura', 'Tank', 'Dish', 'Pipes', 'Mast'])
+  const named = [...source.matchAll(/(?:place|even)\(\s*(?:across \? )?'([A-Z]\w+)'/g)].map((m) => m[1])
+  assert.ok(new Set(named).size > 18)
+  for (const name of new Set(named))
+    if (!older.has(name) && !/^(Lantern|Laundry|Orrery)$/.test(name)) total(name)
+  for (const name of ['Lantern', 'Laundry']) for (const k of [0, 1]) total(name + k)
+  for (const k of [0, 1, 2]) total('Orrery' + k)
+  for (const name of ['Elm', 'Ginkgo', 'Bower']) assert.ok(total(name + 'Far') * 4 < total(name))
+  for (const name of ['SakuraFar', 'Hedge']) total(name)
 })

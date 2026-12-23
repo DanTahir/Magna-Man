@@ -1,6 +1,19 @@
 import { lifts } from './lift.js'
 import * as T from 'three'
-import { STEP, newPlayer, clamp, advance, ray, forward, right, anchor, perch, press } from './motion.js'
+import {
+  STEP,
+  newPlayer,
+  clamp,
+  advance,
+  around,
+  ray,
+  forward,
+  right,
+  anchor,
+  perch,
+  press,
+} from './motion.js'
+import { EDGE } from './plan.js'
 import { poseHero, wrist } from './actors.js'
 import { dust, filament, bladeTrace, shockwave } from './effects.js'
 import { combat } from './fight.js'
@@ -312,7 +325,7 @@ export function game(world, camera, city, models, audio, end, { hud, store, sett
       advance(a, keys, boxes, STEP, emit)
       // Vehicles and airships carry anyone standing on them.
       if (a.ground)
-        for (const b of boxes)
+        for (const b of around(boxes, a.p.x, a.p.z))
           if (
             b.velocity &&
             Math.abs(a.p.y - 1 - b.hi[1]) < 0.3 &&
@@ -387,7 +400,7 @@ export function game(world, camera, city, models, audio, end, { hud, store, sett
     const speed = a.v.length()
     for (const k of ['miss', 'dodge']) near[k] = Math.max(0, near[k] - dt)
     if (!a.ground && !a.wall && !a.zip && speed > 25 && !near.miss) {
-      const brush = boxes.some(
+      const brush = [...around(boxes, solid.x, solid.z)].some(
         (b) => !b.passage && solid.y + 1 > b.lo[1] && solid.y - 1 < b.hi[1] && press(b, solid, 1.55).depth > 0
       )
       if (brush) {
@@ -451,7 +464,7 @@ export function game(world, camera, city, models, audio, end, { hud, store, sett
       speed,
       dt: real,
       state:
-        Math.max(Math.abs(a.p.x), Math.abs(a.p.z)) > 307
+        Math.max(Math.abs(a.p.x), Math.abs(a.p.z)) > EDGE - 24
           ? 'DISTRICT EDGE'
           : a.zip
             ? 'REELING'

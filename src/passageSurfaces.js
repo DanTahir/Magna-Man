@@ -2,8 +2,11 @@ import { mood, lightGLSL } from './mood.js'
 import * as T from 'three'
 import { opening, clearance } from './skyways.js'
 
+// What a walkway is paved with. 0 and 1 are the floor and ceiling of a passage.
+const paving = { garden: 3, timber: 4, rail: 5, park: 6 }
+
 // Local +X is the right wall when facing towards the negative end of the arcade.
-// Keep metre coordinates on each quad so path lighting lines up across bridges.
+// Keep metre coordinates on each strip so path lighting lines up across bridges.
 export function passageSurfaces(scene, city, assets) {
   const positions = [],
     coords = [],
@@ -34,7 +37,28 @@ export function passageSurfaces(scene, city, assets) {
     panel(p, opening, 0)
     panel(p, opening, 1)
   }
-  for (const b of city.links) panel(b, b.width, b.junction ? 3 : 2)
+  // A walkway is one long strip that takes every bend and climb of its deck.
+  function strip(r) {
+    const first = coords.length / 2,
+      kind = paving[r.kind] ?? 2,
+      half = r.length / 2
+    const bay = r.length / Math.max(1, Math.round(r.length / 5)),
+      post = r.length / Math.ceil(r.length / 3.1)
+    for (const p of r.list) {
+      const reach = r.reach(p.s)
+      for (const s of [-1, 1]) {
+        positions.push(p.x + p.tz * s * reach, p.y + 0.015, p.z - p.tx * s * reach)
+        coords.push(s * reach, p.s - half)
+        data.push(reach, half, r.tier, kind)
+        axes.push(p.tx, p.tz, bay, post)
+      }
+    }
+    for (let i = 0; i < r.list.length - 1; i++) {
+      const a = first + i * 2
+      indices.push(a, a + 2, a + 3, a, a + 3, a + 1)
+    }
+  }
+  for (const r of [...city.ribbons, ...city.viaducts]) strip(r)
   if (!indices.length) return () => {}
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
@@ -89,6 +113,16 @@ float stripe(float d,float width,float feather){
 }
 float repeatAt(float d,float size){
  return mod(d+size*.5,size)-size*.5;
+}
+float cell(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+float mottle(vec2 p){
+ vec2 i=floor(p),f=fract(p);
+ f=f*f*(3.-2.*f);
+ return mix(mix(cell(i),cell(i+vec2(1,0)),f.x),mix(cell(i+vec2(0,1)),cell(i+1.),f.x),f.y);
 }
 float bevel(vec2 p,vec2 halfSize,float cut){
  vec2 b=abs(p)-halfSize;
@@ -158,7 +192,6 @@ vec3 reflection(vec2 ray,float rise,float aa,vec3 tint,vec3 lamp){
  float toEnd=(dims.y-sign(ray.y)*local.y)/max(abs(ray.y),.001);
  bool bridge=dims.w>1.5;
  vec3 sky=vec3(.074,.144,.234)+vec3(.24,.081,.049)*smoothstep(.64,1.,dot(ray,vec2(frame.x,-frame.y)));
- if(dims.w>2.5)return sky;
  if(bridge){
    float h=toWall*rise;
    float post=repeatAt(local.y+dims.y+ray.y*toWall,frame.w);
@@ -180,31 +213,79 @@ vec3 reflection(vec2 ray,float rise,float aa,vec3 tint,vec3 lamp){
  return mix(reflected,daylight,opening);
 }
 
-// The four paths converge at a metal compass set into the plaza tiles.
-vec3 junction(vec3 col,float aa,vec3 tint){
- vec2 p=abs(local);
- float x=min(p.x,p.y), z=max(p.x,p.y);
- float r=length(p);
- float track=stripe(r-3.73,.18,aa)+stripe(r-1.31,.081,aa);
- float spoke=stripe(x,.018,aa)*smoothstep(1.32,1.56,r)*(1.-smoothstep(2.31,2.74,r));
- float direction=mask(x-.39,aa)*stripe(z-2.34+1.82*x,.078,aa);
- float rim=stripe(r-3.53,.019,aa)+stripe(r-3.94,.019,aa)+stripe(r-1.12,.025,aa);
- vec3 bronze=vec3(.29,.19,.074);
- // Occlusion and spill from the arcade cabinets on the four corners.
- float cabinet=length(max(vec2(3.92)-p,0.));
- col*=1.-.74*exp(-cabinet*2.3);
- col+=tint*.116*exp(-cabinet*1.54);
- col=mix(col,vec3(.019,.029,.055),track*.93);
- col+=bronze*(rim+spoke+2.*direction);
- float outer=max(abs(r-3.73)-.042,1.23-x);
- float beacons=max(abs(r-1.31)-.035,.29-x);
- col+=tint*(1.3*mask(outer,aa)+mask(beacons,aa)+.115*exp(-abs(r-3.73)*2.5));
+// Decks with a character of their own: garden paths, timber, the transit
+// guideway and the park on top of the three towers.
+vec3 openDeck(vec3 dir,float aa,vec3 tint){
+ float x=abs(local.x),wall=dims.x-x,s=local.y+dims.y;
+ vec3 g=texture2D(grain,local*.23).rgb;
+ vec3 albedo,light=vec3(0.);
+ float gloss=.22;
+ if(dims.w<3.5){
+   // Long pavers, with grass coming up through the gaps beside the beds.
+   float row=floor(local.x/.46),shift=s+fract(sin(row*91.7)*43.7)*2.6;
+   float slab=floor(shift/2.6),tone=cell(vec2(row,slab));
+   float joint=max(stripe(repeatAt(local.x,.46),.011,aa),stripe(repeatAt(shift,2.6),.011,aa));
+   albedo=mix(vec3(.36,.33,.29),vec3(.20,.205,.215),tone)*(.45+.95*g)*(1.-.75*joint);
+   float wild=step(wall,2.)*step(.52,cell(vec2(row,slab+9.)));
+   float blade=mottle(local*vec2(5.3,4.1))*.6+mottle(local*17.)*.4;
+   albedo=mix(albedo,mix(vec3(.045,.085,.022),vec3(.18,.215,.06),blade),wild);
+   gloss*=1.-wild;
+   light+=vec3(2.6,1.35,.5)*(stripe(wall-.93,.018,aa)+.07*exp(-abs(wall-.93)*2.3))*step(2.25,dims.x);
+ }else if(dims.w<4.5){
+   float plank=floor(s/.2),tone=cell(vec2(plank,3.));
+   float joint=stripe(repeatAt(s,.2),.009,aa);
+   float fibre=texture2D(grain,vec2(local.x*.62+tone*7.,s*.09)).r;
+   albedo=mix(vec3(.30,.165,.085),vec3(.20,.125,.085),tone)*(.45+.85*fibre)*(1.-.8*joint);
+   light+=vec3(2.6,1.35,.5)*.10*exp(-wall*2.6);
+ }else if(dims.w<5.5){
+   // Coils either side of a slot. A pulse runs down the line ahead of each train.
+   float tie=stripe(repeatAt(s,1.1),.2,aa);
+   albedo=vec3(.17,.175,.185)*(.4+g.r)*(1.-.5*tie);
+   albedo=mix(albedo,vec3(.045,.05,.065),stripe(x-1.68,.2,aa));
+   vec3 hue=dims.z<.5?vec3(1.6,.10,.28):vec3(.10,1.05,1.55);
+   float pulse=pow(max(0.,cos(s*.055-time*1.43)),30.);
+   light+=hue*(.35+4.*pulse)*stripe(x-1.68,.05,aa)*step(.45,fract(s/2.2));
+   light+=hue*.10*exp(-wall*1.7);
+ }else{
+   // Lawns, a wandering path, and a pool along the edge that faces the bay.
+   float bend=2.7*sin(s*.071)+1.1*sin(s*.17+1.);
+   float path=abs(local.x-bend)-1.3;
+   float turf=mottle(local*1.7)*.5+mottle(local*7.)*.3+mottle(local*23.)*.2;
+   vec3 lawn=mix(vec3(.040,.085,.022),vec3(.150,.205,.055),turf)*(.86+.28*step(0.,sin(s*1.9)));
+   float bloom=step(.74,mottle(local*.8+30.))*step(.58,mottle(local*9.));
+   lawn=mix(lawn,mix(vec3(.46,.07,.17),vec3(.52,.36,.08),step(.5,mottle(local*.3))),bloom);
+   albedo=mix(vec3(.38,.33,.27)*(.5+.85*g),lawn,smoothstep(-aa,aa,path));
+   light+=vec3(1.9,1.2,.6)*stripe(path-.09,.03,aa)*step(.72,fract(s/2.4));
+   vec2 b=vec2(abs(local.y)-18.,abs(dims.x-local.x-2.35)-1.75);
+   float pool=max(b.x,b.y);
+   if(pool<1.1){
+     float board=stripe(repeatAt(local.x,.17),.01,aa);
+     albedo=vec3(.27,.165,.10)*(.5+.8*g.r)*(1.-.7*board);
+     gloss=.3;
+   }
+   if(pool<0.){
+     vec2 q=local*1.35;
+     float a=mottle(q+vec2(time*.31,time*.12)),b2=mottle(q*1.9-vec2(time*.23,-time*.19));
+     float web=pow(1.-abs(a-b2),9.);
+     albedo=vec3(.02,.16,.19);
+     light+=vec3(.02,.30,.34)*(.35+.75*web)*mix(.7,1.35,night);
+     gloss=1.;
+   }
+   light+=vec3(.15,1.1,1.3)*stripe(pool-.05,.03,aa);
+ }
+ vec3 sky=mix(vec3(.25,.31,.43),vec3(.050,.058,.105),night);
+ vec3 warm=sunColor()*sunSoft(world+SUN*.3);
+ vec3 col=albedo*(sky*(.55+.45*smoothstep(0.,.9,wall))+warm*SUN.y*1.15)+light;
+ // Wet sheen towards the horizon.
+ float glance=pow(1.-clamp(-dir.y,0.,1.),4.);
+ col+=(sky*.55+haze(reflect(dir,vec3(0.,1.,0.)),120.)*.8)*gloss*(.08+.9*glance);
+ col+=warm*gloss*.35*pow(max(0.,dot(reflect(dir,normalize(vec3(g.r-.5,3.2,g.g-.5))),SUN)),38.);
  return col;
 }
 
 // Directional sunlight from the same azimuth as the main city key light.
 float bridgeShadow(float wall,float aa){
- float sunX=dot(vec2(.66,.46),frame.xy);
+ float sunX=max(.24,abs(dot(vec2(.66,.46),frame.xy)));
  float sunZ=dot(vec2(.46,-.66),frame.xy);
  float u=dims.x-.14-local.x;
  float v=local.y+dims.y;
@@ -228,14 +309,15 @@ vec3 floorFinish(vec2 ray,float rise,float aa,vec3 tint,vec3 lamp){
  float seam=frame.z*.5-abs(p.y);
  float foot=length(vec2(wall,seam));
  float shadow=(1.-.87*exp(-foot*1.59))*(1.-.62*exp(-wall*3.6));
- if(dims.w>2.5)shadow=1.;
- else if(bridge)shadow=bridgeShadow(wall,aa);
+ if(bridge)shadow=bridgeShadow(wall,aa);
  else shadow*=.51+.48*smoothstep(.05,.98,seam);
  float beam=1.-smoothstep(.11,1.62,length(vec2(x-1.46,p.y*.52)));
  vec3 lit=bridge?vec3(.67,.87,1.25):vec3(.51,.55,.73)+lamp*(.085+.24*beam);
  vec3 col=base*grainColor*lit;
  if(!bridge)col+=vec3(.084,.145,.24)*exp(-end*.42);
- if(dims.w<2.5)col+=tint*(.159*exp(-wall*.94)+.075*exp(-abs(x-2.48)*1.48));
+ // Narrow decks bring the two light rails closer together.
+ float lane=min(2.48,dims.x-.78);
+ col+=tint*(.159*exp(-wall*.94)+.075*exp(-abs(x-lane)*1.48));
  vec2 tile=vec2(repeatAt(local.x,1.24),repeatAt(local.y+dims.y,frame.z/3.));
  float d=min(abs(tile.x),abs(tile.y));
  float grout=stripe(d,.009,aa);
@@ -248,31 +330,21 @@ vec3 floorFinish(vec2 ray,float rise,float aa,vec3 tint,vec3 lamp){
  col+=image*sheen*(.46+.84*grainColor.g);
  col=(col*(1.-grout*.93)+bevelEdge*vec3(.082,.103,.14))*shadow;
  // Inset light rail. Neighbouring lanes send pulses in opposite directions.
- vec2 route=local;
- vec2 along=frame.xy;
- float lane=1.;
- if(dims.w>2.5){
-   col=junction(col,aa,tint);
-   if(abs(route.x)>abs(route.y)){
-     route=vec2(local.y,-local.x);
-     along=vec2(0.,1.);
-   }
-   lane=smoothstep(3.73-aa,3.73+aa,length(route));
- }
- float edge=clamp(.55*fwidth(route.x),.001,.19);
- float guide=abs(route.x)-2.48;
- float channel=stripe(guide,.151,edge)*lane;
- float rail=stripe(abs(guide)-.109,.02,edge)*lane;
- float tip=abs(route.x)-1.96;
- float progress=sign(route.x)*dot(world.xz,along);
+ float edge=clamp(.55*fwidth(local.x),.001,.19);
+ float guide=x-lane;
+ float channel=stripe(guide,.151,edge);
+ float rail=stripe(abs(guide)-.109,.02,edge);
+ float tip=x-lane+.52;
+ // Passages count metres in the world so that pulses carry on past each door.
+ float progress=sign(local.x)*(bridge?local.y:dot(world.xz,frame.xy));
  float turn=repeatAt(progress-.55*abs(tip),5.);
  float chevron=mask(abs(tip)-.185,aa)*max(stripe(turn,.041,aa),stripe(turn-.18,.041,aa));
  float pulse=pow(max(0.,cos(progress*.837+time*2.6)),8.);
  col=mix(col,vec3(.013,.024,.036),channel*.88);
  col+=rail*vec3(.19,.156,.112)*shadow;
- col+=tint*(stripe(guide,.044,edge)*(1.17+pulse*1.88)+chevron*(.39+1.1*pulse)*smoothstep(3.95,4.3,length(route)+(dims.w>2.5?0.:6.)))*lane;
+ col+=tint*(stripe(guide,.044,edge)*(1.17+pulse*1.88)+chevron*(.39+1.1*pulse));
  float threshold=abs(end-.42);
- if(dims.w<2.5)col+=vec3(.175,.189,.185)*stripe(threshold,.024,aa)*smoothstep(2.67,2.86,x);
+ col+=vec3(.175,.189,.185)*stripe(threshold,.024,aa)*smoothstep(2.67,2.86,x);
  if(bridge)col+=(grainColor*.34+.03)*(1.-grout)*sunColor()*sunSoft(world+SUN*.3)*SUN.y;
  return col;
 }
@@ -287,6 +359,7 @@ void main(){
  vec3 lamp=dims.z<.5?vec3(2.95,1.51,.71):dims.z<1.5?vec3(1.2,2.29,3.14):vec3(2.17,2.37,1.89);
  vec3 col;
  if(dims.w>.5 && dims.w<1.5)col=ceiling(cassette(local),aa,tint,lamp);
+ else if(dims.w>2.5)col=openDeck(dir,aa,tint);
  else col=floorFinish(ray,clamp(-dir.y,.0,1.),aa,tint,lamp);
  col*=mix(1.,.8,night);
  gl_FragColor=vec4(mix(col,haze(dir,world.y),fogAt(dist)),1.);

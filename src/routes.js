@@ -1,8 +1,10 @@
 import { CatmullRomCurve3, Vector3 as V } from 'three'
-import { press, ray } from './motion.js'
+import { around, press, ray } from './motion.js'
+import { centre, lane, warp } from './plan.js'
 
-// Street-centre polylines, rounded at the corners. Shared by the courier chase
-// and the time trials, and checked against real collision in the tests.
+// Street-centre polylines on the plan, rounded at the corners and then bent with
+// the city. Shared by the courier chase and the time trials, and checked against
+// real collision in the tests.
 export function path(points, closed = false, round = 15) {
   const list = points.map((p) => new V(...p)),
     out = []
@@ -15,7 +17,16 @@ export function path(points, closed = false, round = 15) {
       p.clone().add(after.clone().sub(p).clampLength(0, round))
     )
   })
-  return new CatmullRomCurve3(out, closed, 'centripetal')
+  const flat = new CatmullRomCurve3(out, closed, 'centripetal')
+  const count = Math.round(flat.getLength() / 9)
+  const bent = Array.from({ length: closed ? count : count + 1 }, (_, i) => {
+    const p = flat.getPointAt(i / count),
+      [x, z] = warp(p.x, p.z)
+    return p.set(x, p.y, z)
+  })
+  const curve = new CatmullRomCurve3(bent, closed, 'centripetal')
+  curve.arcLengthDivisions = count * 6
+  return curve
 }
 export const courier = () =>
   path(
@@ -28,7 +39,9 @@ export const courier = () =>
       [208, 58, 104],
       [0, 52, 104],
       [-104, 58, 104],
-      [-104, 54, -104],
+      [-104, 58, 30],
+      [-104, 42, -20],
+      [-104, 42, -104],
       [0, 50, -104],
       [0, 54, 52],
       [104, 58, 52],
@@ -89,7 +102,9 @@ const trials = [
   },
 ]
 export const clear = (boxes, p, r) =>
-  !boxes.some((b) => !b.velocity && press(b, p, r).depth > 0 && p.y + r > b.lo[1] && p.y - r < b.hi[1])
+  ![...around(boxes, p.x, p.z, r)].some(
+    (b) => !b.velocity && p.y + r > b.lo[1] && p.y - r < b.hi[1] && press(b, p, r).depth > 0
+  )
 
 export function races(boxes) {
   return trials.map((t) => {
@@ -125,18 +140,29 @@ export function caches(city) {
     if (list.length < 40 && clear(city.boxes, p, 0.7) && !list.some((q) => q.distanceTo(p) < 24)) list.push(p)
   }
   for (const b of city.gates) add(b.x, b.hi[1] + 2.4, b.z)
-  for (const y of [44, 84, 122]) add(-156, y, -52)
+  const hub = city.forms.find((f) => f.name === 'arcology'),
+    halo = city.forms.find((f) => f.name === 'halo')
+  for (const y of [44, 84, 122]) add(hub.x, y, hub.z)
+  // One in the well beside the Halo's inner wall, and one over its running track.
+  add(halo.x + 27.6, halo.base + 4, halo.z)
+  add(halo.x, halo.top + 3, halo.z + 36)
   for (const f of city.forms) {
     if (f.name === 'eye') add(f.x, f.base + (f.top - f.base) * 0.73, f.z)
-    if (['saucer', 'crates', 'steps'].includes(f.name)) {
+    if (['saucer', 'crates', 'steps', 'basalt', 'lily'].includes(f.name)) {
       const last = f.plates.at(-1)
       add(last.x, f.top + 2, last.z)
     }
   }
-  for (const [i, p] of city.passages.entries()) if (i % 3 === 0) add(p.x, p.y + 5.6, p.z)
+  for (const [i, p] of city.passages.entries()) if (i % 4 === 0) add(p.x, p.y + 5.6, p.z)
   for (const p of city.plazas) add(p.x + 5, 9.5, p.z + 5)
-  for (const x of [-182, -26, 78, 234]) add(x, 6.2, 104)
-  for (const c of city.links) if (c.junction || c.length > 14) add(c.x, c.y - 4.5, c.z)
+  for (const u of [-182, -26, 78, 234]) {
+    const { x, z } = lane(centre(true, 104), u, 0)
+    add(x, 6.2, z)
+  }
+  for (const r of [...city.bridges, ...city.links]) {
+    const p = r.at(r.length / 2)
+    if (r.length > 14) add(p.x, p.y - 4.5, p.z)
+  }
   return list
 }
 export const visible = (boxes, a, b) => {

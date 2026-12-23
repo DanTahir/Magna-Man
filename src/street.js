@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { rng } from './city.js'
-import { canal } from './canal.js'
+import { centre, lane, street } from './plan.js'
 import { maxWalkers, shoppers } from './shoppers.js'
 import { hubs, hubTransform } from './fleet.js'
 
@@ -106,19 +106,19 @@ export function streets(scene, models, city) {
     for (const s of [-1, 1]) {
       for (let i = -5; i <= 5; i++)
         for (let j = 0; j < 12; j++) {
-          const lane = i * 52 + (rnd() > 0.56 ? 4.8 : 1.76) * s
-          if (across && i * 52 === canal.z) continue
-          const rotation = (across ? -Math.PI / 2 : 0) + (s < 0 ? Math.PI : 0)
+          const side = (rnd() > 0.56 ? 4.8 : 1.76) * s,
+            paint = Math.floor(rnd() * colors.length)
+          if (street(across, i * 52) !== 'road') continue
           cars.push({
-            across,
-            s,
-            lane,
+            line: centre(across, i * 52),
+            way: across ? s : -s,
+            side,
             offset: j * 52 + (across ? 0 : 26),
-            rotation,
-            paint: Math.floor(rnd() * colors.length),
+            paint,
           })
         }
     }
+  const at = {}
   const frustum = new T.Frustum(),
     vp = new T.Matrix4(),
     sphere = new T.Sphere(center, 3.5)
@@ -132,12 +132,12 @@ export function streets(scene, models, city) {
     brakeLights.count = shadows.count = lights.count = 0
     const offsets = hubs.map(([s, end]) => hubTransform(s, end, (t * 10.4) / 0.38))
     for (const mesh of fleets) mesh.count = 0
-    for (const { across, s, lane, offset, rotation, paint } of cars) {
-      const u = (((t * 10.4 + offset) % 624) - 312) * s
-      center.set(across ? u : lane, 0, across ? lane : -u)
+    for (const { line, way, side, offset, paint } of cars) {
+      lane(line, (((t * 10.4 + offset) % 624) - 312) * way, side, at)
+      center.set(at.x, 0, at.z)
       const dist = center.distanceToSquared(camera.position)
       if (dist > 137 ** 2 || !frustum.intersectsSphere(sphere)) continue
-      matrix.makeRotationY(rotation).setPosition(center)
+      matrix.makeRotationY(Math.atan2(-at.tx * way, -at.tz * way)).setPosition(center)
       const kit = modelsByRange[paint % 2]
       const fleet = dist < 19 ** 2 ? kit.close : kit.distance
       if (fleet === kit.close) kit.glass.setMatrixAt(kit.glass.count++, matrix)

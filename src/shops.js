@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rng } from './city.js'
+import { shopAt } from './masonry.js'
 
 // One emissive atlas for storefronts, directory signs and light strips.
 export function shops(scene, towers) {
@@ -57,22 +58,19 @@ export function shops(scene, towers) {
   }
   for (const b of towers) {
     if (b.lo[1] > 0.1) continue
-    for (let side = 0; side < 4; side++) {
-      if (b.marketSide === side || b.passages?.some((p) => !p.tier && p.dx === side % 2)) continue
-      const angle = (side * Math.PI) / 2,
-        s = Math.sin(angle),
-        c = Math.cos(angle)
-      const dx = b.x + s * (b.w * 0.5 + 0.408),
-        dz = b.z + c * (b.d * 0.5 + 0.408)
-      const t = (rnd() - 0.5) * 15
-      const u = b.shopSeed * 14 + s * 0.37 + c * 0.61
-      const shop = Math.floor((u - Math.floor(u)) * 4)
-      panel(8.4, 1.82, dx + t * c, 5.77, dz - t * s, angle, shop * 2 + Math.floor(rnd() * 2))
-      for (const off of [-11, 11]) {
-        const x = dx + c * off + s * 0.6,
-          z = dz - s * off + c * 0.6
-        posts.push(new T.BoxGeometry(0.19, 3.58, 0.19).translate(x, 1.79, z))
-        panel(0.14, 2.82, x + s * 0.127, 2, z + c * 0.127, angle, 8)
+    for (const face of b.faces) {
+      const { side, length } = face
+      if (b.marketSide === side || length < 10 || b.passages?.some((p) => !p.tier && p.axis === side % 2))
+        continue
+      const t = (rnd() - 0.5) * (length - 10) * 0.6
+      const shop = shopAt(b.shopSeed, side)
+      const [x, z, angle] = face.at(t, 0.408)
+      panel(Math.min(8.4, length * 0.7), 1.82, x, 5.77, z, angle, shop * 2 + Math.floor(rnd() * 2))
+      if (b.cluster) continue
+      for (const off of [-1, 1]) {
+        const [px, pz, turn] = face.at(off * Math.min(11, length * 0.37), 1.008)
+        posts.push(new T.BoxGeometry(0.19, 3.58, 0.19).rotateY(turn).translate(px, 1.79, pz))
+        panel(0.14, 2.82, px + Math.sin(turn) * 0.127, 2, pz + Math.cos(turn) * 0.127, turn, 8)
       }
     }
   }

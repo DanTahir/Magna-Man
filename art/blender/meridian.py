@@ -3,6 +3,7 @@ import bpy
 from math import pi, sin, cos, sqrt
 from mathutils import Vector, Matrix
 from pathlib import Path
+from random import Random
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 out = Path(__file__).resolve().parents[2] / 'public/models/meridian.glb'
@@ -20,6 +21,18 @@ for key, col in dict(
     if key in ('led', 'lamp', 'signal', 'sodium'):
         shader.inputs['Emission Color'].default_value = rgb
         shader.inputs['Emission Strength'].default_value = 3
+    materials[key] = mat
+# The colours the taller landmarks use for their rooms.
+for key, col, light in [('ice','baddff',.96), ('warm','ffcf9e',.88), ('mint','33ffce',1.9),
+                        ('prism','182e4b',0), ('slate','324356',0), ('teal','1f5d71',0)]:
+    mat = bpy.data.materials.new(key)
+    mat.use_nodes = True
+    shader = mat.node_tree.nodes.get("Principled BSDF")
+    rgb = tuple((x / 255)**2.2 for x in bytes.fromhex(col)) + (1,)
+    shader.inputs['Base Color'].default_value = rgb
+    if light:
+        shader.inputs['Emission Color'].default_value = rgb
+        shader.inputs['Emission Strength'].default_value = light
     materials[key] = mat
 
 # Modules use the same coordinates as the game, with local +Z pointing out from a wall.
@@ -202,21 +215,106 @@ for s in (-1,1):
 box('lamp',0,0,-2.926,.76,.086,.075)
 finish('Skiff')
 
-# Split-tip broadcasting colonnade and circular observatory. The shafts are
-# supported from the roof slab, with maintenance galleries around each array.
-for s in (-1, 1):
-    section(square(.22), [((s*x,y,0),(w,0,0),(0,0,-d)) for x,y,w,d in
-            [(3.45,0,3,5), (3.45,7,3,5), (4.11,14,1.8,3.5), (4.38,26,.67,1.6)]], 'graphite')
+# Twin broadcast towers, tuned like a fork. Rooms follow the taper up every face,
+# lit seams run to the tips, and a loom of light is strung across the open gap.
+rng = Random(26182)
+rows = [(0,3.45,3,5), (7,3.45,3,5), (14,4.11,1.8,3.5), (26,4.38,.67,1.6)]
+
+def shaft(y):
+    """How far out a tower stands at this height, and half its width and depth."""
+    for low,high in zip(rows,rows[1:]):
+        if y <= high[0]:
+            t = (y-low[0])/(high[0]-low[0])
+            return [p+(q-p)*t for p,q in zip(low[1:],high[1:])]
+    return rows[-1][1:]
+
+def skin(s,y,side,a,lift=.04):
+    """A point on one face. Faces 0 and 2 look along z, 1 and 3 along x."""
+    x,w,d = shaft(y)
+    if side%2 == 0: return (s*x+a*w, y, (1-side)*(d+lift))
+    return (s*x+(2-side)*(w+lift), y, a*d)
+
+def pane(c,points,out):
+    p = [Vector(v) for v in points]
+    if (p[1]-p[0]).cross(p[2]-p[0]).dot(Vector(out)) < 0: p.reverse()
+    first = len(verts)
+    verts.extend((x,-z,y) for x,y,z in p)
+    faces.append([first+i for i in range(len(p))])
+    slots.append(c)
+
+def beam(c,a,b,w,h=None):
+    a,b = Vector(a),Vector(b)
+    along = (b-a).normalized()
+    u = along.cross(Vector((0,0,1) if abs(along.z)<.85 else (1,0,0))).normalized()
+    v = along.cross(u)
+    section(square(), [(p,u*w/2,v*(h or w)/2) for p in (a,b)], c)
+
+def slab(c,x,low,high,w,d,b=.12):
+    section(square(b), [((x,y,0),(w,0,0),(0,0,-d)) for y in (low,high)], c)
+
+slab('steel',0,0,.62,6.45,5.6)
+slab('mint',0,.62,.76,6.32,5.46)
+slab('graphite',0,.76,1.04,6.42,5.5)
+for s in (-1,1):
+    section(square(.22), [((s*x,y,0),(w,0,0),(0,0,-d)) for y,x,w,d in rows], 'graphite')
+    # Occupied rooms, narrowing with the building.
+    y = 1.5
+    while y < 24.6:
+        if not any(abs(y+.42-h) < .95 for h in (14,20.2)):
+            for side in range(4):
+                x,w,d = shaft(y)
+                if side == (3 if s > 0 else 1) and y < 8: continue
+                n = max(1,round(1.44*(d if side%2 else w)/1.12))
+                for i in range(n):
+                    a,b = [-.72+1.44*(i+k)/n for k in (.07,.93)]
+                    c = rng.choice(('ice','warm','warm')) if rng.random()<.42 else rng.choice(('glass','prism','slate','teal'))
+                    pane(c, [skin(s,y,side,a),skin(s,y,side,b),skin(s,y+.86,side,b),skin(s,y+.86,side,a)],
+                         (0,0,1-side) if side%2==0 else (2-side,0,0))
+        y += 1.18
+    # Ribs and lit seams climb all four corners.
+    for i in (-1,1):
+        for j in (-1,1):
+            path = [Vector((s*x+i*w*.89,y,j*d*.89)) for y,x,w,d in rows]
+            path[0].y = 1.04
+            away = Vector((i,0,j)).normalized()
+            for a,b in zip(path,path[1:]):
+                beam('zinc',a,b,.5)
+                beam('mint',a+away*.27,b+away*.27,.2)
+    # Service galleries, then the masts and their red markers.
+    for y in (14,20.2):
+        x,w,d = shaft(y)
+        slab('zinc',s*x,y-.16,y+.2,w+.34,d+.34,.22)
+        slab('lamp',s*x,y-.27,y-.16,w+.24,d+.24,.22)
+        slab('steel',s*x,y+.2,y+.92,w+.16,d+.16,.22)
+    slab('porcelain',s*4.38,25.7,26.5,.86,1.8,.22)
+    slab('mint',s*4.38,26.5,26.66,.7,1.62,.22)
+    lathe('steel',s*4.4,26.6,0,[(0,.42),(1.1,.34),(1.12,.17),(5.6,.08)],8)
+    tube('signal',s*4.4,32.4,0,.19,.5)
+    # Dishes listen to the horizon from the outer walls.
+    for y,z,r in ((16.6,-1.1,.92),(17.9,1.2,.7),(22.4,0,.6)):
+        x,w,d = shaft(y)
+        profile = [(cos(i*pi/7),sin(i*pi/7)) for i in range(14)]
+        wall = x+w
+        beam('zinc',(s*(wall-.1),y,z),(s*(wall+.24),y,z),.2)
+        section(profile, [((s*(wall+h),y,z),(0,q*r,0),(0,0,s*q*r)) for h,q in ((.12,.24),(.26,.74),(.44,1),(.5,1))], 'porcelain')
+        section(profile, [((s*(wall+h),y,z),(0,q*r,0),(0,0,s*q*r)) for h,q in ((.5,.84),(.52,.84))], 'graphite')
+        beam('signal',(s*(wall+.5),y,z),(s*(wall+.68),y,z),.15)
+# The bridge between them, glazed on both sides.
+box('graphite',0,12.4,0,5,1.7,2.5,.1)
+box('zinc',0,13.3,0,5.1,.16,2.7)
+box('mint',0,11.5,0,4.4,.07,.5)
+for j in (-1,1):
+    for i in range(5):
+        x = -1.72+i*.86
+        pane(('warm','ice','warm','glass','warm')[(i*2+j)%5], [(x-.36,11.95,j*1.29),(x+.36,11.95,j*1.29),(x+.36,12.95,j*1.29),(x-.36,12.95,j*1.29)], (0,0,j))
+for i in range(12):
+    low = 14.9+i*.87
+    high = 39.4-low
     for j in (-1,1):
-        box('zinc',4.52*s,9,2.14*j,.51,18,.42,.05,.056*s)
-        box('sodium',5.61*s,9,2.14*j,.21,18,.21,.06,.055*s)
-        box('zinc',4.38*s,22,j*1.54,.82,10,.17)
-        box('lamp',4.38*s,22,j*1.68,.13,9,.07)
-    tube('steel',4.4*s,28,0,.12,9)
-    tube('signal',4.4*s,32,0,.17,.46)
-box('graphite',0,8,0,9,1.51,2)
-box('sodium',0,8,0,9,.15,2.1)
+        ends = [Vector((s*(shaft(y)[0]-shaft(y)[1]+.06),y,s*j*shaft(y)[2]*.5)) for s,y in ((-1,low),(1,high))]
+        beam('mint' if (i+(j>0))%3 else 'lamp',*ends,.075)
 finish('Relay')
+# Circular observatory on a flared stem.
 lathe('graphite',0,0,0,[(0,4),(3,4),(8,2.9),(10,4),(12,6.8),(15,5),(16,3),(20,2)],22)
 for y,r,h,c in [(3,4.19,.73,'steel'), (4,3.87,.09,'signal'),(11,6.5,.39,'steel'),
                 (12.3,7.19,.23,'led'),(13.4,6.69,1.9,'glass'),(14.46,7.45,.41,'porcelain'),

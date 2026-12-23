@@ -2,6 +2,10 @@ import * as T from 'three'
 import { rng } from './city.js'
 import { walk } from './actors.js'
 import { ray } from './motion.js'
+import { outline } from './lots.js'
+import { path, through } from './ribbons.js'
+import { across, verge } from './ground.js'
+import { PITCH, centre, circus, unwarp } from './plan.js'
 
 const coats = [
   0x1d3948, 0xbc4936, 0xe6bc87, 0x8b964f, 0x3f7189, 0x68547b, 0x532637, 0xde6a37, 0x407f72, 0xd7cfd1,
@@ -79,10 +83,66 @@ function windowShop(spawn, rnd, midpoint, span, lane, paired) {
   }
 }
 
+// Walk along a curve and back in two lanes, or round and round if it closes.
+// Heights come from the curve, so a crowd climbs with its walkway.
+function stroll(spawn, rnd, line, count, { side = 1.5, inset = 1, both = true } = {}) {
+  const at = {}
+  const lengths = line.closed ? line.length : 2 * (line.length - 2 * inset - 2 * side) + 2 * Math.PI * side
+  const start = rnd() * lengths
+  for (let i = 0; i < count; i++) {
+    const speed = 1.02 + rnd() * 0.12,
+      offset = start + (i * lengths) / count,
+      way = line.closed && both && i % 2 ? -1 : 1
+    const beat = rnd() * 6
+    spawn((p, t) => {
+      const d = offset + t * (line.closed ? 1.18 : 1.1) + 0.3 * Math.sin(t * 0.7 + beat)
+      let along,
+        out,
+        bend = 0
+      if (line.closed) {
+        along = d * way
+        out = side * way
+      } else {
+        // Out on one side, a tight turn, and home again on the other.
+        const straight = line.length - 2 * inset - 2 * side,
+          half = straight + Math.PI * side
+        const lap = ((d % (2 * half)) + 2 * half) % (2 * half),
+          back = lap >= half,
+          s = back ? lap - half : lap
+        bend = Math.max(0, s - straight) / side
+        const forward = inset + side + Math.min(s, straight) + side * Math.sin(bend)
+        along = back ? line.length - forward : forward
+        out = side * Math.cos(bend) * (back ? -1 : 1)
+        if (back) bend += Math.PI
+      }
+      line.at(along, out, at)
+      p.position.set(at.x, at.y, at.z)
+      p.yaw = Math.atan2(-at.tx * way, -at.tz * way) + bend
+      p.pace = speed
+      p.travel = d
+      p.glance = 0.3 * Math.max(0, Math.sin(t * 0.31 + beat))
+      p.idle = 0
+    })
+  }
+}
+
 export function shopperRoutes(city) {
   const rnd = rng(812)
   const routes = []
-  function route(x, z, y, angle, radius, draw = rnd) {
+  // Pedestrians on a curve set their own position. The rest are placed by a frame.
+  function crowd(line, draw = rnd) {
+    const [x0, z0, x1, z1] = line.box
+    return route(
+      line.center.x,
+      line.center.z,
+      line.center.y,
+      0,
+      Math.hypot(x1 - x0, z1 - z0) / 2 + 2,
+      draw,
+      true
+    )
+  }
+  function route(x, z, y, angle, radius, draw = rnd, free = false) {
     const s = Math.sin(angle),
       c = Math.cos(angle)
     const bounds = new T.Sphere(new T.Vector3(x, y + 0.94, z), radius)
@@ -103,6 +163,7 @@ export function shopperRoutes(city) {
         position: new T.Vector3(),
         sample(t) {
           sample(this, t)
+          if (free) return
           this.position.set(x + this.u * c + this.v * s, y, z - this.u * s + this.v * c)
           this.yaw += angle
         },
@@ -113,16 +174,55 @@ export function shopperRoutes(city) {
   // turn around the block without sending a pedestrian through moving cars.
   for (let i = -6; i < 6; i++) {
     for (let j = -6; j < 6; j++) {
-      const spawn = route(52 * i + 26, 52 * j + 26, 0, 0, 29)
-      circuit(spawn, rnd, 4, 17.85, 1.45, 2 + Math.floor(rnd() * 3))
+      const count = 2 + Math.floor(rnd() * 3),
+        u = 52 * i + 26,
+        v = 52 * j + 26
+      const round = Math.max(Math.abs(u - circus.u), Math.abs(v - circus.v)) < 52
+      if (round) continue
+      const kerb = outline(u, v, 7.5, { step: 4, chamfer: 1.7 })
+      // Where the plan is squeezed, step back from the kerb towards the wall.
+      for (let pass = 0; pass < 3; pass++)
+        kerb.forEach((p, i) => {
+          const short = 7.3 - verge(p.x, p.z)
+          if (short < 0.02) return
+          const a = kerb.at(i - 1),
+            b = kerb[(i + 1) % kerb.length],
+            n = Math.hypot(b.x - a.x, b.z - a.z) || 1
+          p.x += (Math.min(short, 0.5) * (b.z - a.z)) / n
+          p.z -= (Math.min(short, 0.5) * (b.x - a.x)) / n
+        })
+      const line = path(
+        through(
+          kerb.map((p) => [p.x, 0, p.z]),
+          { closed: true, step: 1.3 }
+        ),
+        true
+      )
+      stroll(crowd(line), rnd, line, count, { side: 0, both: false })
     }
   }
+  // Two circles of strollers share the round square under the Halo.
+  if (city?.forms)
+    for (const [reach, sway, count, side] of [
+      [21.5, 0, 10, 0.7],
+      [41, 1.1, 12, 0.3],
+    ]) {
+      const line = path(
+        Array.from({ length: 65 }, (_, i) => {
+          const a = ((i % 64) / 64) * Math.PI * 2,
+            // The outer circle passes on the inside of each of the four legs.
+            r = reach + sway * Math.cos(4 * a)
+          return { x: circus.u + Math.sin(a) * r, y: 0, z: circus.v + Math.cos(a) * r }
+        }),
+        true
+      )
+      stroll(crowd(line), rnd, line, count, { side })
+    }
   for (const { x, z, y, angle, width, tier } of city?.markets ?? []) {
     const elevated = tier > 0
     // A street-level facade can sit just 2.5 m from the edge of traffic.
     // Reserve space for the through lane before adding a second row.
-    const normal = x * Math.sin(angle) + z * Math.cos(angle)
-    const road = Math.abs(normal - 52 * Math.round(normal / 52))
+    const road = roomOutside({ x, z, angle })
     if (!elevated && road < 10 - 1e-5) continue
     const spawn = route(x, z, y, angle, width / 2 + 1)
     const lane = elevated ? 2.51 : Math.min(2.83, road - 7.54)
@@ -145,21 +245,45 @@ export function shopperRoutes(city) {
   }
   // Keep the bridge and street populations stable when corridors change.
   const passage = rng(1703)
-  for (const { x, z, dx, dz, length, y } of city?.routes ?? []) {
-    const half = length / 2
-    const spawn = route(x + dx * half, z + dz * half, y, Math.atan2(-dz, dx), half + 1, passage)
+  for (const line of city?.routes ?? []) {
     // A lane 1.5 m to either side leaves the center open for running.
     // Space individuals evenly and finish each U-turn 1 m inside the ends.
-    const count = Math.max(2, Math.round(length / 14))
-    circuit(spawn, passage, 2, half - 2.5, 1.5, count, { pairs: false })
+    stroll(crowd(line, passage), passage, line, Math.max(2, Math.round(line.length / 14)))
   }
-  for (const { a, tier, box, span } of city?.crossings ?? []) {
+  for (const { bridge } of city?.crossings ?? []) {
     // Keep to one side on the bridge, then turn on the far promenade.
-    const m = city.markets[a * 3 + tier]
-    const spawn = route(box.x, box.z, m.y, m.angle - Math.PI / 2, span / 2 + 4)
-    circuit(spawn, rnd, 2, span / 2 + 1.77, 0.67, 3)
+    const a = bridge.list[0],
+      b = bridge.list.at(-1)
+    const line = path([
+      { x: a.x - a.tx * 2.9, y: a.y, z: a.z - a.tz * 2.9 },
+      ...bridge.list.map(({ x, y, z }) => ({ x, y, z })),
+      { x: b.x + b.tx * 2.9, y: b.y, z: b.z + b.tz * 2.9 },
+    ])
+    stroll(crowd(line), rnd, line, 3, { side: 0.67, inset: 0.2 })
   }
+  // The first squad holds the bridge over the avenue, so nobody strolls there.
+  for (const line of [
+    ...(city?.promenades ?? []),
+    ...(city?.bridges ?? []).slice(1),
+    ...(city?.park ? [city.park] : []),
+  ]) {
+    const narrow = line.kind === 'timber' || line.kind === 'bridge'
+    stroll(crowd(line), rnd, line, Math.max(2, Math.round(line.length / 13)), {
+      side: narrow ? 0.72 : 1.3,
+      inset: line.kind === 'park' ? 14 : 0.8,
+    })
+  }
+  for (const hub of city?.hubs ?? []) stroll(crowd(hub.ring), rnd, hub.ring, 6, { side: 1.1, inset: 1 })
   return routes
+}
+// Metres from a shopfront straight out to the middle of the street it faces.
+function roomOutside({ x, z, angle }) {
+  const [u, v] = unwarp(x + Math.sin(angle) * 14, z + Math.cos(angle) * 14)
+  const i = Math.round(u / PITCH) * PITCH,
+    j = Math.round(v / PITCH) * PITCH
+  const over = Math.abs(v - j) < Math.abs(u - i)
+  const street = centre(over, over ? j : i)
+  return Math.abs(across(street, over ? u : v, x, z)[0])
 }
 
 function pose(obj, p, t) {

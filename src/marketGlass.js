@@ -132,11 +132,13 @@ export function marketGlass(scene, assets) {
                 col+=tint*(.38*exp(-abs(r-5.)*1.2)+joint((r-5.)/6.,.011));
                 vec2 cell=abs((tex-.5)*W);
                 vec2 ordered=vec2(max(cell.x,cell.y),min(cell.x,cell.y));
+                // The index holds how far out the stalls stand. Open squares have none.
                 float bench=length(vec2(ordered.x-4.82,max(0.,ordered.y-1.68)));
-                float stalls=length(vec2(ordered.x-13.36,max(0.,abs(ordered.y-5.)-1.12)));
-                float tree=min(max(0.,r-1.1),length(cell-13.));
-                col*=1.-.9*exp(-min(min(stalls,tree),bench)*1.22);
-                col+=tint*.022*exp(-abs(stalls-1.)*.9);
+                float stalls=length(vec2(ordered.x-meta.z-.36,max(0.,abs(ordered.y-5.)-1.12)));
+                float tree=min(max(0.,r-1.1),length(cell-meta.z));
+                float contact=meta.z<1.?max(0.,r-1.1):min(min(stalls,tree),bench);
+                col*=1.-.9*exp(-contact*1.22);
+                if(meta.z>1.)col+=tint*.022*exp(-abs(stalls-1.)*.9);
                 col+=vec3(.15,.11,.082)*joint(r*.44,.005);
               }
             }

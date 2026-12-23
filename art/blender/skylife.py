@@ -365,21 +365,6 @@ def roofs():
     g.box((1.04, 1.1, 1.2), (.04, .3, .6), sodium)
     g.done()
 
-    g = single('Planter')
-    g.box((0, .35, 0), (5.2, .7, 1.7), soil, .1)
-    g.box((0, .06, 0), (5.3, .07, 1.8), mint, .1)
-    r = Random(5)
-    for i in range(16):
-        x, z, s = r.uniform(-2.3, 2.3), r.uniform(-.55, .55), r.uniform(.28, .62)
-        g.orb((x, .7 + s * .6, z), (s, s * .9, s), leaf if i % 3 else moss, 9, 6)
-    for i in range(9):
-        x, z = r.uniform(-2.3, 2.3), r.uniform(-.6, .6)
-        for k in range(5):
-            a = k / 5 * tau + i
-            d = V((cos(a), 0, sin(a)))
-            g.fin([((x, .7, z), V((x, .7, z)) + d * .14), (V((x, 1.6, z)) + d * .5, V((x, 1.55, z)) + d * .62)], d.cross(V((0, 1, 0))), .02, moss)
-    g.done(50)
-
     g = single('Lamp')
     g.loft([(0, 0, 0, .24, .24), (.5, 0, 0, .16, .16), (4, 0, 0, .1, .1), (7.2, 0, 0, .07, .07)], carbon, 10, axis='y')
     pts = [V((0, 7.1, 0)), V((0, 7.7, -.4)), V((0, 8.0, -1.1)), V((0, 8.05, -2.2))]
