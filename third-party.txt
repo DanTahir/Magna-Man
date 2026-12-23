@@ -310,7 +310,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
-Magna-Man 0.5 art credits
+Magna-Man 0.6 art credits
 
 Blender Studio and community contributors, Human Base Meshes 1.4.1 (CC0).
 Adapted for the pedestrian heads and hands in models/people.glb.
@@ -319,6 +319,8 @@ https://www.blender.org/download/demo-files/#assets
 Poly Haven, CC0. Surface maps and sky used in the Blender Version.
 https://polyhaven.com/a/asphalt_02
 https://polyhaven.com/a/concrete_wall_007
+https://polyhaven.com/a/metal_plate_02
+https://polyhaven.com/a/rusty_metal_02
 https://polyhaven.com/a/industrial_sunset_02_puresky
 https://polyhaven.com/license
 https://creativecommons.org/publicdomain/zero/1.0/
@@ -327,3 +329,7 @@ The billboard and storefront atlases in textures/campaigns.png,
 textures/shops.png, textures/canopy.png and textures/circuit.png were
 created with OpenAI image generation.
 https://github.com/DanTahir/Magna-Man/blob/main/art/campaigns.md
+
+The filmic curve in src/film.js is the ACES fit originally written by Stephen
+Hill (@self_shadow), from Baking Lab by MJP and David Neubelt, MIT License.
+https://github.com/TheRealMJP/BakingLab
