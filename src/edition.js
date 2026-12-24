@@ -1,4 +1,5 @@
 import { DefaultLoadingManager } from 'three'
+import { count } from './count.js'
 
 // A page navigation releases all WebGL resources and pointer lock from the other edition.
 const classic = new URLSearchParams(location.search).get('version') === 'sculta'
@@ -12,5 +13,6 @@ if (window.embedded) {
     return window.embedded[url.split('?')[0].replace(/^\.\//, '')] ?? url
   })
 }
+count(classic)
 if (classic) import('../sculta/src/main.js')
 else import('./main.js')

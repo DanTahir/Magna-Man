@@ -139,6 +139,7 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 - [Skylife](src/skylife.js) flies the traffic, airships and holograms. A few collision boxes follow the vehicles nearest the player.
 - [Fight](src/fight.js) runs every opponent, [Boss](src/boss.js) runs WARDEN, and [Missions](src/missions.js) runs the story, trials, cores and saved progress. [Routes](src/routes.js) lays out the trials and the courier chase.
 - [Sound](src/sound.js) synthesises the score and effects with Web Audio.
+- [Count](src/count.js) sends page visits and game starts on the public site to GoatCounter, without cookies. The offline copy and the dev server never contact it.
 - [Skyways](src/skyways.js), [Arcades](src/arcades.js) and [Levels](src/levels.js) lay out the shopping decks, passages and lifts. [Shoppers](src/shoppers.js) reuse 48 animated rigs for the crowds.
 
 ## Check a change

@@ -34,6 +34,14 @@ try {
   page.on('console', (m) => {
     if (m.type() !== 'debug') console.log(m.text())
   })
+  // The visitor counter belongs on the live page only. What it sends there is answered here,
+  // so a test proves that it works without showing up in the statistics.
+  const counted = new Set()
+  page.on('request', (r) => {
+    if (/^https:[^?]*(goatcounter|zgo\.at)/.test(r.url()))
+      counted.add(new URL(r.url()).searchParams.get('p') ?? 'script')
+  })
+  if (live) await page.route('https://dantahir.goatcounter.com/**', (route) => route.fulfill({ status: 204 }))
   const response = await page.goto(url, { waitUntil: 'networkidle' })
   assert.equal(response.status(), 200)
   await page.waitForSelector('#start:enabled')
@@ -230,6 +238,8 @@ try {
     await page.mouse.up({ button: 'right' })
     console.log('Offline load, street landing and street launch passed')
   }
+  const visits = ['script', '/Magna-Man/', 'start-game', '/Magna-Man/?version=sculta']
+  assert.deepEqual([...counted], live ? visits : [])
   assert.deepEqual(errors, [])
   console.log('Browser checks passed')
 } finally {
