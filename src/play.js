@@ -12,6 +12,7 @@ import {
   anchor,
   perch,
   press,
+  carry,
 } from './motion.js'
 import { EDGE } from './plan.js'
 import { poseHero, wrist } from './actors.js'
@@ -92,6 +93,24 @@ export function game(
     // The last quiet place the suit stood on, and which way it faced.
     haven = { p: new V(), yaw: 0 }
   const DOWN = new V(0, -1, 0)
+
+  // Traffic brakes for the suit and for anybody fighting in the road. A driver
+  // who has to wait leans on the horn.
+  function street(dt) {
+    const people = [{ p: a.p, v: a.v }]
+    for (const e of fight.foes)
+      if (e.hp > 0 && !e.rules.flying && !e.rules.fixed) people.push({ p: e.point, v: e.v })
+    city.traffic.step(dt, a.p, people)
+    for (const car of city.traffic.cars) {
+      if (!car.held) car.patience = 0
+      else if (car.held > (car.patience ||= 0.7 + Math.random() * 1.6)) {
+        // Nobody keeps it up for long when a fight blocks the street.
+        car.patience = car.held * 2 + 2 + Math.random() * 5
+        const at = new V(car.x, car.y + 1, car.z)
+        if (at.distanceTo(a.p) < 45) spatial('horn', at)
+      }
+    }
+  }
 
   // Air thrown out by a heavy impact, seen as one ripple across the picture.
   function displace(at, strength) {
@@ -408,6 +427,7 @@ export function game(
     slow = Math.max(0, slow - real)
     let dt = real * (stop > 0 ? 0.06 : slow > 0 ? 0.3 : 1)
     elapsed += dt
+    street(dt)
     const riding = lift.travel(a, keys, hero, dt)
     if (riding) {
       acc = bank = 0
@@ -430,18 +450,7 @@ export function game(
       before.copy(a.p)
       if (a.zip) a.zip.line.age += STEP
       advance(a, keys, boxes, STEP, emit)
-      // Vehicles and airships carry anyone standing on them.
-      if (a.ground)
-        for (const b of around(boxes, a.p.x, a.p.z))
-          if (
-            b.velocity &&
-            Math.abs(a.p.y - 1 - b.hi[1]) < 0.3 &&
-            Math.abs(a.p.x - b.x) < b.w / 2 + 0.3 &&
-            Math.abs(a.p.z - b.z) < b.d / 2 + 0.3
-          ) {
-            a.p.addScaledVector(b.velocity, STEP).setY(b.hi[1] + 1)
-            before.addScaledVector(b.velocity, STEP)
-          }
+      carry(a, boxes, STEP)
       acc -= STEP
     }
     lift.update(a)
@@ -479,6 +488,8 @@ export function game(
     if (line) fx.burst(from, 0xff2346, 3, 1.8, 0.24)
     if (!a.ground && a.v.length() > 26) fx.burst(a.p, 0xf32645, 3, 1, 0.25)
     if (a.slam) fx.burst(a.p, 0xff5030, 10, 3, 0.3)
+    // Iron grit jumps where a palm takes hold of the wall.
+    if (hero.userData.plant) fx.burst(hero.userData.plant, 0xff2c48, 9, 1.7, 0.2)
     const result = fight.update(a, riding ? {} : keys, hero, camera, dt, elapsed)
     const bar = quests.update(a, started, dt, elapsed, { style: award, threats: result.threats, keys })
     if (settings.calm) mood.flash.value = Math.min(0.15, mood.flash.value)
@@ -499,7 +510,8 @@ export function game(
     const below = ray(boxes, a.p, new V(0, -1, 0), 16)
     const floor = below?.point.y || 0
     const bounds = below?.box
-    cast.visible = hero.visible && a.p.y - floor < 5
+    // A car roof is too small to catch a shadow without some of it hanging over.
+    cast.visible = hero.visible && a.p.y - floor < 5 && !bounds?.street
     if (cast.visible) {
       // Clip the shadow receiver to the actual ledge under the boots.
       const x0 = Math.max(a.p.x - 5, bounds?.lo[0] ?? -Infinity)
@@ -608,7 +620,9 @@ export function game(
             : a.rope
               ? 'LINKED'
               : a.wall
-                ? 'WALL RUN'
+                ? a.wallRun === 'up'
+                  ? 'CLIMBING'
+                  : 'WALL RUN'
                 : a.slam
                   ? 'SLAM'
                   : preview

@@ -3,7 +3,7 @@ import * as T from 'three'
 import { opening, clearance } from './skyways.js'
 
 // What a walkway is paved with. 0 and 1 are the floor and ceiling of a passage.
-const paving = { garden: 3, timber: 4, rail: 5, park: 6 }
+const paving = { garden: 3, timber: 4, rail: 5, park: 6, road: 7 }
 
 // Local +X is the right wall when facing towards the negative end of the arcade.
 // Keep metre coordinates on each strip so path lighting lines up across bridges.
@@ -58,7 +58,7 @@ export function passageSurfaces(scene, city, assets) {
       indices.push(a, a + 2, a + 3, a, a + 3, a + 1)
     }
   }
-  for (const r of [...city.ribbons, ...city.viaducts]) strip(r)
+  for (const r of [...city.ribbons, ...city.viaducts, ...city.roads]) strip(r)
   if (!indices.length) return () => {}
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
@@ -214,7 +214,7 @@ vec3 reflection(vec2 ray,float rise,float aa,vec3 tint,vec3 lamp){
 }
 
 // Decks with a character of their own: garden paths, timber, the transit
-// guideway and the park on top of the three towers.
+// guideway, the park on top of the three towers and the raised roads.
 vec3 openDeck(vec3 dir,float aa,vec3 tint){
  float x=abs(local.x),wall=dims.x-x,s=local.y+dims.y;
  vec3 g=texture2D(grain,local*.23).rgb;
@@ -246,6 +246,22 @@ vec3 openDeck(vec3 dir,float aa,vec3 tint){
    float pulse=pow(max(0.,cos(s*.055-time*1.43)),30.);
    light+=hue*(.35+4.*pulse)*stripe(x-1.68,.05,aa)*step(.45,fract(s/2.2));
    light+=hue*.10*exp(-wall*1.7);
+ }else if(dims.w>6.5){
+   // Tarmac with the same paint as the streets below, and studs that light the way.
+   float wear=mottle(local*vec2(1.9,.31));
+   albedo=vec3(.19,.215,.265)*(.25+.9*g)*(.8+.3*wear);
+   albedo*=1.-.34*(stripe(x-1.02,.3,.3)+stripe(x-2.68,.3,.3));
+   float chalk=.6+.5*g.g;
+   albedo=mix(albedo,vec3(.85,.50,.11)*chalk,stripe(x-.145,.05,aa));
+   albedo=mix(albedo,vec3(.62,.68,.70)*chalk,stripe(x-2.98,.055,aa));
+   // Arrows in each lane, pointing the way its cars go.
+   float ahead=repeatAt(6.-s*sign(local.x),26.),lane=abs(x-1.85);
+   float mark=max(stripe(ahead+.9,.9,aa)*stripe(lane,.07,aa),step(0.,ahead)*mask(ahead*.42+lane-.42,aa));
+   albedo=mix(albedo,vec3(.62,.68,.70)*chalk,mark*.9);
+   vec2 stud=vec2(x-3.06,repeatAt(s,5.2));
+   light+=vec3(.5,1.5,1.9)*mask(length(stud)-.075,aa)*min(1.,.1/aa);
+   light+=(dims.z<.5?vec3(1.5,.5,.12):dims.z<1.5?vec3(.10,1.05,1.55):vec3(.14,1.5,.8))*.07*exp(-wall*1.9);
+   gloss=.3+.25*wear;
  }else{
    // Lawns, a wandering path, and a pool along the edge that faces the bay.
    float bend=2.7*sin(s*.071)+1.1*sin(s*.17+1.);

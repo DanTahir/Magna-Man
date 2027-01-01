@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { rng } from './city.js'
+import { clamp } from './motion.js'
 
 const V = T.Vector3
 const axis = new V(0, 1, 0)
@@ -149,7 +150,10 @@ export function filament(scene) {
 // A short ribbon follows the two edges of the actual blade. Previous samples
 // stay in world space while the weapon moves, then fade as the dust disperses.
 export function bladeTrace(scene) {
-  const count = 12,
+  // A frame's worth of a fast cut is a wide angle, so draw a curve through them.
+  const samples = [],
+    fine = 5,
+    count = 12 * fine,
     strip = new T.BufferGeometry(),
     indices = []
   const position = new T.BufferAttribute(new Float32Array(count * 6), 3)
@@ -176,25 +180,47 @@ export function bladeTrace(scene) {
   )
   trail.frustumCulled = false
   scene.add(trail)
-  const samples = []
+  const point = new V()
+  const curve = (key, i, u, to, at) => {
+    const pick = (k) => samples[clamp(k, 0, samples.length - 1)][key]
+    const [a, b, c, d] = [pick(i - 1), pick(i), pick(i + 1), pick(i + 2)]
+    for (const axis of ['x', 'y', 'z'])
+      point[axis] =
+        b[axis] +
+        0.5 *
+          u *
+          (c[axis] -
+            a[axis] +
+            u *
+              (2 * a[axis] -
+                5 * b[axis] +
+                4 * c[axis] -
+                d[axis] +
+                u * (3 * (b[axis] - c[axis]) + d[axis] - a[axis])))
+    point.toArray(to, at)
+  }
   return (blade, t) => {
-    if (blade.visible)
+    if (blade.visible && blade.userData.edge !== false)
       samples.unshift({
         t,
         root: blade.localToWorld(new V(0, 0, -0.19)),
         tip: blade.localToWorld(new V(0, 0, -1.16)),
       })
-    while (samples.length && (samples.length > count || t - samples.at(-1).t > 0.154 || samples.at(-1).t > t))
+    while (samples.length && (samples.length > 12 || t - samples.at(-1).t > 0.154 || samples.at(-1).t > t))
       samples.pop()
     trail.visible = samples.length > 1
     if (!trail.visible) return
-    samples.forEach(({ t: start, root, tip }, i) => {
-      root.toArray(position.array, i * 6)
-      tip.toArray(position.array, i * 6 + 3)
-      age.array[i * 2] = age.array[i * 2 + 1] = (t - start) / 0.154
-    })
+    const pieces = (samples.length - 1) * fine
+    for (let n = 0; n <= Math.min(pieces, count - 1); n++) {
+      const i = Math.min(samples.length - 2, Math.floor(n / fine)),
+        u = n / fine - i
+      curve('root', i, u, position.array, n * 6)
+      curve('tip', i, u, position.array, n * 6 + 3)
+      const start = samples[i].t + (samples[i + 1].t - samples[i].t) * u
+      age.array[n * 2] = age.array[n * 2 + 1] = (t - start) / 0.154
+    }
     position.needsUpdate = age.needsUpdate = true
-    strip.setDrawRange(0, (samples.length - 1) * 6)
+    strip.setDrawRange(0, Math.min(pieces, count - 1) * 6)
   }
 }
 

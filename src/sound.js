@@ -305,6 +305,16 @@ export function soundtrack(settings) {
       hiss(o, { type: 'lowpass', from: 1100 * vary(0.25), to: 260, time: 0.06, gain: 0.17 })
       tone(o, { from: 105 * vary(0.15), to: 58, time: 0.05, gain: 0.13 })
     },
+    // Two reeds a third apart, the way car horns are tuned.
+    horn(o) {
+      const long = 0.16 + Math.random() * 0.34,
+        v = vary(0.09)
+      for (const hz of [392, 494])
+        for (const type of ['square', 'sawtooth'])
+          tone(o, { type, from: hz * v, to: hz * v * 0.985, time: long, gain: 0.05, attack: 0.012 })
+      if (Math.random() < 0.5)
+        tone(o, { type: 'square', from: 440 * v, time: 0.3, gain: 0.06, attack: 0.012, delay: long + 0.09 })
+    },
     gate: (o) =>
       [79, 86].forEach((n, i) =>
         tone(o, { type: 'triangle', from: midi(n), time: 0.38, gain: 0.16, delay: i * 0.07 })

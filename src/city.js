@@ -4,6 +4,7 @@ import { crowned, reshape, vacant } from './quarters.js'
 import { block, fit, lot } from './lots.js'
 import { fronts, heights, members } from './network.js'
 import { PITCH } from './plan.js'
+import { roads } from './roads.js'
 import { tracks, viaducts } from './viaducts.js'
 
 export function rng(seed) {
@@ -121,6 +122,8 @@ export function layout() {
   city.promenades = promenades(city, rng(77))
   city.bridges = bridges(city, rng(451))
   pylons(city)
+  // Cars climb between three levels, in the gaps the walkways leave.
+  city.roads = roads(city)
   // Every walkway that can carry a route label.
   city.ribbons = [
     ...city.links,

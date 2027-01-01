@@ -478,6 +478,7 @@ async function boot() {
     if (menu) {
       audio.idle()
       titleScene()
+      city.traffic.step(dt, camera.position)
     } else play.tick(dt)
     traffic(camera, time)
     sky(camera, time, menu, menu ? null : play.position)

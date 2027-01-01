@@ -13,6 +13,7 @@ import { turned } from './motion.js'
 import { quay } from './ground.js'
 import { centre, lane, street } from './plan.js'
 import { roofscape } from './skylife.js'
+import { roadworks } from './roadworks.js'
 import { walkways } from './walkways.js'
 
 // Trim for each facade style: light colour, metres between ledges, corner pier.
@@ -369,7 +370,7 @@ export function architecture(scene, city, assets) {
       if (street(across, i * 52) === 'road' && i * 52 !== (across ? -52 : -156))
         lanes.push(centre(across, i * 52))
   const updateMarkets = marketDistrict(scene, city, place, assets)
-  const spans = walkways(scene, city, material, place)
+  const spans = [...walkways(scene, city, material, place), ...roadworks(scene, city, material)]
   roofscape(city, place)
   const life = furnish(city, place, sheet)
   const paint = build()

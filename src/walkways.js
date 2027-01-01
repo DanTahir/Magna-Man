@@ -31,7 +31,7 @@ const paints = Object.fromEntries([
   ...Object.entries(solidPaint).map(([k, hex]) => [k, new T.Color(hex).toArray()]),
   ...Object.entries(glowing).map(([k, hex]) => [k, new T.Color(hex).multiplyScalar(3.2).toArray()]),
 ])
-const slab = (o, y, w, h) => [
+export const slab = (o, y, w, h) => [
   [o - w / 2, y - h / 2],
   [o + w / 2, y - h / 2],
   [o + w / 2, y + h / 2],
@@ -39,7 +39,7 @@ const slab = (o, y, w, h) => [
 ]
 
 // Collects flat-shaded pieces for one walkway.
-function sculptor() {
+export function sculptor() {
   const position = [],
     normal = [],
     color = [],

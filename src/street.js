@@ -1,8 +1,7 @@
 import * as T from 'three'
-import { rng } from './city.js'
-import { centre, lane, street } from './plan.js'
 import { maxWalkers, shoppers } from './shoppers.js'
 import { hubs, hubTransform } from './fleet.js'
+import { traffic } from './traffic.js'
 
 export function displayCar(models, gt, color) {
   return models.fleet.display(gt, color)
@@ -17,21 +16,21 @@ function pool(scene, geometry, material, count) {
 }
 
 export function streets(scene, models, city) {
-  const rnd = rng(535)
   const crowd = shoppers(scene, models, city)
   const colors = [0x2a3442, 0xff6605, 0x741233, 0x087f98, 0x1744b4, 0xc40119, 0xd8dadd, 0x908069]
   const { geometry, metal } = models.fleet
-  const fleet = (name) => pool(scene, geometry[name], metal, 128)
+  const sim = (city.traffic = traffic(city, { paints: colors.length }))
+  const fleet = (name) => pool(scene, geometry[name], metal, 192)
   const modelsByRange = ['Apex', 'Nova'].map((name) => ({
     close: fleet(name),
-    glass: pool(scene, models.fleet.windows[name], models.fleet.tint, 16),
+    glass: pool(scene, models.fleet.windows[name], models.fleet.tint, 48),
     distance: fleet(name + 'LOD'),
     wheel: fleet(name + 'Wheel'),
   }))
   const brakes = fleet('Brake'),
-    rims = pool(scene, geometry.WheelLOD, metal, 256)
+    rims = pool(scene, geometry.WheelLOD, metal, 400)
   const distantWheel = new T.CylinderGeometry(0.38, 0.38, 0.254, 12).rotateZ(Math.PI / 2)
-  const tires = pool(scene, distantWheel, new T.MeshStandardMaterial({ color: 0x14151c }), 480)
+  const tires = pool(scene, distantWheel, new T.MeshStandardMaterial({ color: 0x14151c }), 800)
   const fleets = [
     ...modelsByRange.flatMap((f) => [f.close, f.glass, f.distance, f.wheel]),
     brakes,
@@ -54,7 +53,7 @@ export function streets(scene, models, city) {
           gl_FragColor=vec4(.001,.002,.003,.972*max(body,tires));
         }`,
     }),
-    120
+    200
   )
   const steps = pool(
     scene,
@@ -82,7 +81,7 @@ export function streets(scene, models, city) {
        float f=(1.-smoothstep(.0,.96,p.y))*smoothstep(0.,.11,p.y)*(1.-smoothstep(.03+.12*w,.08+.405*w,edge));
        gl_FragColor=vec4(.35,.70,1.,.55*f);}`,
     }),
-    240
+    400
   )
   const brakeLights = pool(
     scene,
@@ -96,62 +95,59 @@ export function streets(scene, models, city) {
       fragmentShader:
         'varying vec2 p;void main(){float k=1.-smoothstep(.14,.55,abs(p.x-.5));gl_FragColor=vec4(1.,.007,.022,.31*k*(1.-smoothstep(.01,.98,abs(p.y-.64)*1.91)));}',
     }),
-    120
+    600
   )
   const paintColors = colors.map((v) => new T.Color(v))
-  const cars = [],
-    matrix = new T.Matrix4(),
-    center = new T.Vector3()
-  for (const across of [true, false])
-    for (const s of [-1, 1]) {
-      for (let i = -5; i <= 5; i++)
-        for (let j = 0; j < 12; j++) {
-          const side = (rnd() > 0.56 ? 4.8 : 1.76) * s,
-            paint = Math.floor(rnd() * colors.length)
-          if (street(across, i * 52) !== 'road') continue
-          cars.push({
-            line: centre(across, i * 52),
-            way: across ? s : -s,
-            side,
-            offset: j * 52 + (across ? 0 : 26),
-            paint,
-          })
-        }
-    }
-  const at = {}
+  const matrix = new T.Matrix4(),
+    center = new T.Vector3(),
+    along = new T.Vector3(),
+    across = new T.Vector3(),
+    up = new T.Vector3()
   const frustum = new T.Frustum(),
     vp = new T.Matrix4(),
     sphere = new T.Sphere(center, 3.5)
   const temp = new T.Matrix4(),
     lightOffset = [-1, 1].map((s) => new T.Matrix4().makeTranslation(s * 0.624, 0.028, -5.49)),
     rearOffset = new T.Matrix4().makeTranslation(0, 0.029, 2.53),
-    fixed = hubs.map(([s, end]) => hubTransform(s, end, s === end ? Math.PI : 0))
+    fixed = hubs.map(([s, end]) => hubTransform(s, end, s === end ? Math.PI : 0)),
+    flat = new T.Matrix4().makeTranslation(0, 0.026, 0),
+    // One turn of a wheel, in steps too small to see.
+    turns = 90,
+    rolled = hubs.map(([s, end]) =>
+      Array.from({ length: turns }, (_, i) => hubTransform(s, end, (i / turns) * Math.PI * 2))
+    )
+  const put = (mesh, m) => {
+    if (mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, m)
+  }
   return (camera, t) => {
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     brakeLights.count = shadows.count = lights.count = 0
-    const offsets = hubs.map(([s, end]) => hubTransform(s, end, (t * 10.4) / 0.38))
     for (const mesh of fleets) mesh.count = 0
-    for (const { line, way, side, offset, paint } of cars) {
-      lane(line, (((t * 10.4 + offset) % 624) - 312) * way, side, at)
-      center.set(at.x, 0, at.z)
+    for (const car of sim.cars) {
+      center.set(car.x, car.y, car.z)
       const dist = center.distanceToSquared(camera.position)
       if (dist > 137 ** 2 || !frustum.intersectsSphere(sphere)) continue
-      matrix.makeRotationY(Math.atan2(-at.tx * way, -at.tz * way)).setPosition(center)
-      const kit = modelsByRange[paint % 2]
-      const fleet = dist < 19 ** 2 ? kit.close : kit.distance
-      if (fleet === kit.close) kit.glass.setMatrixAt(kit.glass.count++, matrix)
-      fleet.setColorAt(fleet.count, paintColors[paint])
-      fleet.setMatrixAt(fleet.count++, matrix)
+      // The bonnet points down the local -z axis.
+      along.set(-car.tx, -car.slope, -car.tz).normalize()
+      across.set(along.z, 0, -along.x).normalize()
+      matrix.makeBasis(across, up.crossVectors(along, across), along).setPosition(center)
+      const kit = modelsByRange[car.paint % 2]
+      const body = dist < 19 ** 2 ? kit.close : kit.distance
+      if (body.count < body.instanceMatrix.count) body.setColorAt(body.count, paintColors[car.paint])
+      put(body, matrix)
+      if (body === kit.close) put(kit.glass, matrix)
       const rolling = dist < 15 ** 2 ? kit.wheel : dist < 47 ** 2 ? rims : tires
+      const turn = Math.floor(((car.roll / 0.38 / (Math.PI * 2)) % 1) * turns)
       for (let j = 0; j < 4; j++) {
-        rolling.setMatrixAt(rolling.count++, temp.multiplyMatrices(matrix, offsets[j]))
-        if (dist < 15 ** 2) brakes.setMatrixAt(brakes.count++, temp.multiplyMatrices(matrix, fixed[j]))
+        put(rolling, temp.multiplyMatrices(matrix, rolled[j][turn]))
+        if (dist < 15 ** 2) put(brakes, temp.multiplyMatrices(matrix, fixed[j]))
       }
-      brakeLights.setMatrixAt(brakeLights.count++, temp.multiplyMatrices(matrix, rearOffset))
-      shadows.setMatrixAt(shadows.count++, temp.copy(matrix).setPosition(center.x, 0.026, center.z))
-      for (const offset of lightOffset)
-        lights.setMatrixAt(lights.count++, temp.multiplyMatrices(matrix, offset))
+      // Tail lights flare when the driver is on the brakes.
+      temp.multiplyMatrices(matrix, rearOffset)
+      for (let k = car.brake > 0.3 ? 3 : 1; k > 0; k--) put(brakeLights, temp)
+      put(shadows, temp.multiplyMatrices(matrix, flat))
+      for (const offset of lightOffset) put(lights, temp.multiplyMatrices(matrix, offset))
     }
     for (const mesh of [...fleets, brakeLights, shadows, lights]) {
       if (!mesh.count) continue

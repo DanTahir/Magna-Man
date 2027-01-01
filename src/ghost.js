@@ -155,6 +155,7 @@ export function phantom(scene, actor) {
       const pose = run.pose(time)
       a.ground = pose === poses.ground
       a.wall = pose === poses.wall ? wall : null
+      a.wallRun = a.v.y > Math.hypot(a.v.x, a.v.z) ? 'up' : 'side'
       a.hand = pose === poses.left ? -1 : 1
       a.rope = pose === poses.left || pose === poses.right ? line : null
       if (a.rope)

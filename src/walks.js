@@ -215,21 +215,28 @@ export function promenades(city, random) {
   )
   prop(halo, 14.5)
 
-  // The High Line wanders down one street, over the avenue and the traffic.
+  // The High Line wanders down one street, over the avenue and the traffic. Both
+  // ramps land between two junctions and leave the outer lanes free.
   const street = centre(true, 156)
-  const stops = []
-  for (let u = -122; u <= 300; u += 13) {
+  const stops = [],
+    west = -93,
+    east = 297
+  for (let u = west; u <= east; u += 13) {
     const k = (u + 122) / 13
     const y = 8.6 + 2.6 * Math.sin(k * 0.61) + 1.4 * Math.sin(k * 0.27 + 2)
-    const end = ease(Math.min((u + 122) / 78, (300 - u) / 78))
-    const p = lane(street, u, 3.1 * Math.sin(k * 0.83) * end)
+    const end = ease(Math.min(u - west, east - u) / 58)
+    const p = lane(street, u, 3.1 * Math.sin(k * 0.83) * end * end)
     stops.push([p.x, y * end, p.z])
   }
   const line = add(through(stops, { step: 2.3 }), {
     kind: 'garden',
     tier: 2,
     label: 'HIGH LINE',
-    half: (s) => 3.3 + 1.1 * Math.sin(s * 0.071) + 0.6 * Math.sin(s * 0.029 + 1),
+    half: (s, length) =>
+      Math.min(
+        3.3 + 1.1 * Math.sin(s * 0.071) + 0.6 * Math.sin(s * 0.029 + 1),
+        3 + 2 * ease((Math.min(s, length - s) - 16) / 30)
+      ),
   })
   for (let u = -96; u <= 282; u += 8.6) {
     const cross = Math.abs(((((u + 26) % 52) + 52) % 52) - 26)

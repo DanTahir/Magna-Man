@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, PerspectiveCamera, Vector3 } from 'three'
 import { combat } from '../src/fight.js'
+import { CONTACT } from '../src/limbs.js'
 import { newPlayer } from '../src/motion.js'
 import { layout } from '../src/city.js'
 
@@ -43,6 +44,10 @@ test('every squad falls to a sword combo, then the opening resets', () => {
       k.yaw = 0
       k.blade = true
       a.blade = 0
+      frame()
+      // A hit counts once the edge has come round, not when the button goes down.
+      k.blade = false
+      a.blade = 0
       status = frame()
     }
     assert.ok(foe.hp <= 0, foe.type)
@@ -52,6 +57,26 @@ test('every squad falls to a sword combo, then the opening resets', () => {
   fight.reset()
   k.blade = false
   assert.deepEqual(frame().teams, [4, 4, 4])
+})
+
+test('a cut lands when the blade comes round, and not before', () => {
+  const { a, k, frame, fight } = arena()
+  frame()
+  fight.clear()
+  const e = fight.spawn('heavy', 0, 100, -12, { area: { x: 0, z: -12, half: 0, depth: 0 } })
+  a.p.copy(e.point).z += 1.6
+  k.blade = true
+  let frames = 0
+  for (; e.hp === e.max && frames < 30; frames++) {
+    a.hp = 100
+    frame()
+    k.blade = false
+    a.blade = Math.max(0, a.blade - 1 / 60)
+  }
+  assert.ok(
+    frames / 60 > CONTACT - 0.02 && frames / 60 < CONTACT + 0.05,
+    'landed after ' + frames + ' frames'
+  )
 })
 
 test('sustained dust clears a rooftop target, but not through a riot shield', () => {

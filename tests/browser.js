@@ -1,7 +1,9 @@
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { pathToFileURL } from 'node:url'
-import { existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { steady } from './helpers.js'
 
@@ -276,6 +278,7 @@ try {
     await page.context().setOffline(true)
     await page.goto(pathToFileURL('dist/Magna-Man.html').href)
     await page.waitForSelector('#start:enabled', { timeout: 20000 * slow })
+    assert(await page.isHidden('#incomplete'))
     await toggleVersions('offline')
     await visitMarkets('offline')
     await visitPassage('offline')
@@ -296,6 +299,14 @@ try {
     })
     await page.mouse.up({ button: 'right' })
     console.log('Offline load, street landing and street launch passed')
+    // The page on its own, without its data files, explains what to do.
+    const folder = mkdtempSync(join(tmpdir(), 'magna-man-'))
+    copyFileSync('dist/Magna-Man.html', join(folder, 'Magna-Man.html'))
+    const alone = await browser.newPage()
+    await alone.goto(pathToFileURL(join(folder, 'Magna-Man.html')).href)
+    assert.match(await alone.textContent('#incomplete'), /Unpack the whole ZIP/)
+    await alone.close()
+    rmSync(folder, { recursive: true })
   }
   const visits = ['script', '/Magna-Man/', 'start-game', '/Magna-Man/?version=sculta']
   assert.deepEqual([...counted], live ? visits : [])

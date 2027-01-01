@@ -464,7 +464,8 @@ export function perch(boxes, p, yaw, pitch, limit = 72) {
   ]) {
     const d = aim.clone().addScaledVector(right(yaw), dx).addScaledVector(UP, dy).normalize()
     const hit = ray(boxes, p, d, limit)
-    if (!hit || hit.dist < 6) continue
+    // Street cars have driven on before the line gets there.
+    if (!hit || hit.dist < 6 || hit.box.street) continue
     const top = topAt(hit.box, hit.point.x, hit.point.z)
     const onTop = Math.abs(hit.point.y - top) < 0.05
     if (!onTop && top - hit.point.y > 9) continue
@@ -646,6 +647,31 @@ function swing(a, f, r) {
   const over = p.clone().sub(rope.point)
   const passed = over.dot(f) / Math.max(1, -over.y)
   return rope.age > 0.34 && !rope.overhead && v.y > 2 && v.y < 24 && passed > -0.42 && v.dot(f) > 15
+}
+
+// Vehicles and airships carry anyone standing on them, round bends as well.
+// Whoever jumps off keeps the speed of the ride.
+export function carry(a, boxes, dt) {
+  const was = a.ride
+  if (was && !a.ground && !a.zip) {
+    a.v.x += was.x
+    a.v.z += was.z
+  }
+  a.ride = null
+  if (!a.ground) return
+  for (const b of around(boxes, a.p.x, a.p.z)) {
+    if (!b.velocity || Math.abs(a.p.y - 1 - topAt(b, a.p.x, a.p.z)) > 0.3) continue
+    if (press(b, a.p, 0.3).depth <= 0) continue
+    const spin = b.spin ?? 0
+    a.ride = new V(b.velocity.x + spin * (a.p.z - b.z), b.velocity.y, b.velocity.z - spin * (a.p.x - b.x))
+    // From here on his speed counts from the roof. Iron soles grip it on landing.
+    if (!was) {
+      a.v.x = (a.v.x - a.ride.x) * 0.35
+      a.v.z = (a.v.z - a.ride.z) * 0.35
+    }
+    a.p.addScaledVector(a.ride, dt).setY(topAt(b, a.p.x, a.p.z) + 1)
+    return
+  }
 }
 
 export function advance(a, keys, boxes, dt, event = () => {}) {

@@ -3,6 +3,7 @@ import { around, ray, clamp, forward, press } from './motion.js'
 import { warp } from './plan.js'
 import { walk, wrist } from './actors.js'
 import { stretch } from './effects.js'
+import { CONTACT, cuts, muzzle } from './limbs.js'
 
 const V = T.Vector3
 const UP = new V(0, 1, 0)
@@ -120,6 +121,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     finished,
     combo = 0,
     lastSwing = -9,
+    // A cut under way that has yet to reach anybody.
+    cut = null,
     now = 0,
     from = null
 
@@ -214,6 +217,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     clear()
     combo = 0
     lastSwing = -9
+    cut = null
     teams = [0, 1, 2].map((i) => (opening && !beaten.includes(i) ? 4 : 0))
     finished = !teams.some(Boolean)
     if (!opening) return
@@ -320,7 +324,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       .sub(a.zip?.from ?? a.p)
       .setY(0)
       .normalize()
-    a.blade = 0.34
+    // He arrives with the blade already coming round.
+    a.blade = cuts[2].lock - CONTACT
     a.swing = 2
     lastSwing = now
     combo = 2
@@ -600,6 +605,41 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     }
   }
 
+  // The edge comes round to the front. Everything within its sweep is hit at once.
+  function land(a) {
+    const { combo, prey, yaw } = cut,
+      f = forward(yaw),
+      reach = prey ? 5.2 : 3.95
+    cut = null
+    if (a.zip) return
+    let struck = 0
+    for (const e of [...foes]) {
+      if (e.hp <= 0) continue
+      const v = e.point.clone().sub(a.p),
+        d = v.length()
+      if (
+        d >= (e === prey ? Math.max(reach, 8) : reach) ||
+        v.normalize().dot(f) <= -0.28 ||
+        ray(boxes, a.p, v, d - 0.4)
+      )
+        continue
+      const last = combo === 2
+      if (e.guard && last) unshield(e)
+      hit(
+        e,
+        last ? 6 : 3,
+        v
+          .setY(0)
+          .normalize()
+          .multiplyScalar(last ? 11 : 3.4)
+          .setY(last ? 7.5 : a.ground ? 1.6 : 4.2),
+        last ? 'finisher' : 'blade'
+      )
+      struck++
+    }
+    if (struck) react('cut', { combo, struck })
+  }
+
   function update(a, k, hero, camera, dt, t) {
     now = t
     const dir = camera.getWorldDirection(new V())
@@ -631,6 +671,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       }
     }
 
+    // The edge arrives a moment after the swing starts, so that is when it lands.
+    if (cut && a.blade <= cut.lock - CONTACT) land(a)
     if (k.blade && !a.blade && !a.zip) {
       // The right arm is needed for the sword. Release a right-hand grip first.
       if (a.rope && a.hand === 1) {
@@ -640,7 +682,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       combo = t - lastSwing < 0.85 ? (combo + 1) % 3 : 0
       lastSwing = t
       a.swing = combo
-      a.blade = combo === 2 ? 0.4 : 0.3
+      a.blade = cuts[combo].lock
       a.fire = 0
       sound('blade')
       const f = forward(k.yaw)
@@ -665,37 +707,11 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         if (!a.ground) a.v.y = Math.max(a.v.y, 2.4)
         a.chase = 0.15
       }
-      const reach = prey ? 5.2 : 3.95
-      let struck = 0
-      for (const e of [...foes]) {
-        if (e.hp <= 0) continue
-        const v = e.point.clone().sub(a.p),
-          d = v.length()
-        if (
-          d >= (e === prey ? Math.max(reach, 8) : reach) ||
-          v.normalize().dot(f) <= -0.28 ||
-          ray(boxes, a.p, v, d - 0.4)
-        )
-          continue
-        const last = combo === 2
-        if (e.guard && last) unshield(e)
-        hit(
-          e,
-          last ? 6 : 3,
-          v
-            .setY(0)
-            .normalize()
-            .multiplyScalar(last ? 11 : 3.4)
-            .setY(last ? 7.5 : a.ground ? 1.6 : 4.2),
-          last ? 'finisher' : 'blade'
-        )
-        struck++
-      }
-      if (struck) react('cut', { combo, struck })
+      cut = { combo, prey, lock: a.blade, yaw: k.yaw }
     }
     if (a.blade > 0) {
       const tip = hero.j.sword.localToWorld(new V(0, 0, -1.15))
-      fx.burst(tip, 0xff3855, 5, 2, 0.15)
+      if (hero.j.sword.userData.edge !== false) fx.burst(tip, 0xff3855, 5, 2, 0.15)
       // Rounds that touch the moving blade are caught and sent back.
       if (a.blade > 0.12)
         for (const shot of tracers) {
@@ -712,10 +728,11 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     if (k.fire && !a.blade && !a.fire && !a.zip) {
       a.fire = 0.126
       a.arm = a.rope ? -a.hand : -(a.arm || -1)
-      const start = wrist(hero, a.arm)
       const dest = target
         ? target.point
         : ray(boxes, eye, dir, 124)?.point || eye.clone().addScaledVector(dir, 124)
+      a.aim = dest.clone()
+      const start = muzzle(hero, a.arm, dest) ?? wrist(hero, a.arm)
       const off = dest.clone().sub(start),
         distance = off.length()
       const obstruction = ray(boxes, start, off.normalize(), distance - (target?.rules.fixed ? 1.4 : 0.04))

@@ -1,6 +1,6 @@
 # Magna-Man
 
-[Play the Blender Version](https://dantahir.github.io/Magna-Man/) · [Play the Sculta Version](https://dantahir.github.io/Magna-Man/?version=sculta) · [Download both for offline play](https://github.com/DanTahir/Magna-Man/raw/refs/heads/gh-pages/Magna-Man.html)
+[Play the Blender Version](https://dantahir.github.io/Magna-Man/) · [Play the Sculta Version](https://dantahir.github.io/Magna-Man/?version=sculta) · [Download both for offline play](https://github.com/DanTahir/Magna-Man/archive/refs/heads/gh-pages.zip) (unpack the ZIP, then open `Magna-Man.html`)
 
 ![Magna-Man above New Meridian at sunset](docs/title.jpg)
 
@@ -10,7 +10,22 @@ Magna-Man shapes iron through touch. His wrist dispensers feed an unlimited supp
 
 ![Swinging up the opening avenue at sunset](docs/swing.jpg)
 
-## New since 0.7
+## New in 0.8
+
+- **Roads on three levels.** Three loop roads climb from the street to the height of the first walkways and on to the upper ones, over ramps, across the avenues and back down. Cars use them all the time, and you can run, fight and land on them too.
+- **Cars are solid.** Land on a roof and ride along, jump off with the speed of the car, or bump into a door. Drivers brake for you, for opponents and for each other, wait at junctions, sound the horn if you stay in the way, and drive on once the road is free.
+- **A new sword.** Three level cuts run into each other: a forehand, a backhand and a full turn on the heel. The waist leads, the arm and wrist follow, and a hit counts when the edge gets there, about a tenth of a second after the button.
+- **Real climbing.** Going straight up a wall, Magna-Man now climbs hand over hand, with the opposite knee driving up. Along a wall he still runs.
+- **Natural shooting.** Both fists come up, aim at the target and kick back with every round, while the legs keep running wherever you steer. On a line only the free hand shoots.
+- **An offline copy in parts.** The download is a ZIP with a small `Magna-Man.html` and a folder of data files, none of them over 10 MB.
+
+![A loop road climbing past the towers](docs/roads.jpg)
+
+![A level backhand on the footbridge](docs/sword.jpg)
+
+![Climbing hand over hand](docs/climb.jpg)
+
+From the update between 0.7 and 0.8:
 
 - **Fairer fights.** Every attack is announced. A glint grows on the weapon before it fires, opponents need a moment to react when they first see you, and nobody tracks you through a wall any more.
 - **Quick retries.** After a defeat, Enter, Space or R puts you straight back in. Squads, jammers and half of the courier's shielding stay beaten, and a retry against WARDEN starts at Koi Court. The defeat screen shows how far you got and your best attempt.
@@ -101,7 +116,7 @@ The three shopping levels, express lifts and walkways through towers from 0.4 an
 
 ## Two editions
 
-The **Blender Version** opens by default. Choose **Sculta Version** at the bottom right of the title screen to play the original 0.2 release. Changing editions reloads the game. The offline HTML includes both in one file.
+The **Blender Version** opens by default. Choose **Sculta Version** at the bottom right of the title screen to play the original 0.2 release. Changing editions reloads the game. The offline copy includes both.
 
 ## Showroom
 
@@ -118,7 +133,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. To build the static site and standalone game, run `npm run build`. Serve `dist/` or open `dist/Magna-Man.html` directly. The `gh-pages` branch contains the published build and third-party notices.
+Open the local URL printed by Vite. To build the static site and the offline game, run `npm run build`. Serve `dist/` or open `dist/Magna-Man.html` directly. To pass the offline game on, keep `Magna-Man.html` and the folder `offline` together. [Pack](scripts/pack.mjs) makes them and stops if a file grows past 24 MB. The `gh-pages` branch contains the published build and third-party notices.
 
 ## Rebuild the artwork
 
@@ -145,6 +160,8 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 - [Plan](src/plan.js) draws the city on a square grid and then bends it. Streets, facades, traffic, rails and water all go through the same function, so they curve together. [Lots](src/lots.js) turns each bent block into an outline, and [Ground](src/ground.js) paves the streets between them.
 - [Quarters](src/quarters.js) chooses what stands on each block. [Forms](src/forms.js) describes a tower as a stack of floor plates or a few leaning solids. The same pieces build the facade and the collision. [Motion](src/motion.js) handles boxes, rotated boxes, cylinders, leaning prisms and ramps, and runs a 120 Hz simulation that is interpolated for display.
 - [Network](src/network.js) gives every block its own floor heights. [Ribbons](src/ribbons.js) are the curved walkways between them: one list of samples drives the solid deck, the mesh and the crowds. [Walks](src/walks.js) lays them out and [Walkways](src/walkways.js) draws their rails, arches and cables.
+- [Roads](src/roads.js) lays the three raised loops out as ribbons, with ramps, columns and the street junctions where they touch down, and [Roadworks](src/roadworks.js) draws them. [Traffic](src/traffic.js) drives every car: each one follows the car in front, claims a junction before it enters, and stops for anybody in its way. [Street](src/street.js) draws the cars, and the nearest dozen are solid.
+- [Actors](src/actors.js) poses the suit from the physics in every frame. [Limbs](src/limbs.js) adds whole-arm and whole-leg movement on top: sword cuts, climbing and shooting, each worked back from where the hand or boot has to be.
 - [Furnish](src/furnish.js) sets out trees, cafés, lanterns, cranes and ferries. [Cascade](src/cascade.js) runs the waterfalls and [Broadcast](src/broadcast.js) draws the moving billboards.
 - [Mood](src/mood.js) holds the sun, haze and hour for every hand-written material, and renders one shadow map of the whole district at startup. [Film](src/film.js) adds contact shading, light shafts, bloom, a filmic curve and edge smoothing. Resolution adapts when frames run slow.
 - [Skylife](src/skylife.js) flies the traffic, airships and holograms. A few collision boxes follow the vehicles nearest the player.
@@ -156,7 +173,7 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 
 ## Check a change
 
-- `npm test` checks the models, the bent street plan, building forms and their collision, clearances over every walkway, street furniture, traffic lanes, trial gates, the canal, movement, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat, attack warnings, checkpoints, trial ghosts and mission reset.
+- `npm test` checks the models, the bent street plan, building forms and their collision, clearances over every walkway, street furniture, traffic lanes, the raised roads, how cars follow, queue and stop, riding on a car, sword cuts, climbing and aiming, trial gates, the canal, movement, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat, attack warnings, checkpoints, trial ghosts and mission reset.
 - `npm run test:browser` uses Playwright with Microsoft Edge by default. Set `BROWSER_CHANNEL` to another installed Chromium channel if needed. On a machine without a graphics card, add `SLOW=25 VIEW=480x300`. Build first to test both editions offline with networking disabled. Pass `npm run test:browser -- --live` to check the published site. Screenshots go to `test-output/`.
 - `npm run test:traversal` uses the production build. It measures frame intervals, minimum render width, top speed and tether state over a nine-second swing at 1920 × 1080. Run `npm run build` first.
 - Open the game with `#bench` on the end of the address to time full frames on your graphics card at 1080p and 1440p.
