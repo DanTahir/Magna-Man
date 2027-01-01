@@ -186,6 +186,65 @@ try {
     await page.click('#title')
     console.log(label, 'travelled through a tower, across the intervening bridge and into the next tower')
   }
+  // Defeat and retry with the keyboard alone, then a trial against its own ghost.
+  // The state is set through the dev build's `lab`, so the live page skips this.
+  async function retryAndRace() {
+    await page.click('#start')
+    await frames(5)
+    const until = (check) => page.waitForFunction(check, null, { timeout: 6000 * slow })
+    await page.evaluate(() => {
+      const { play } = window.lab
+      for (const e of play.fight.foes) if (e.team === 2) e.hp = 0
+      play.player.hp = 0
+    })
+    await page.waitForSelector('#tally:visible')
+    assert.equal(await page.textContent('#panelTitle'), 'Suit offline')
+    assert.match(await page.textContent('#tally'), /4 of 12 hunters down.*33%.*First attempt/)
+    await page.screenshot({ path: 'test-output/defeat.png' })
+    // A key held over from the fight must not skip the result.
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(400)
+    await page.keyboard.press('Enter')
+    await until(() => document.getElementById('overlay').hidden && window.lab.play.player.hp === 100)
+    assert.equal(await page.evaluate(() => window.lab.play.fight.foes.length), 8)
+    await page.evaluate(() => (window.lab.play.player.hp = 0))
+    await page.waitForSelector('#tally:visible')
+    assert.match(await page.textContent('#tally'), /Best attempt 33%/)
+    await page.click('#title')
+
+    await page.click('#start')
+    await page.keyboard.press('p')
+    await page.click('#chapters button:last-child')
+    const ring = () => {
+      const { play } = window.lab
+      const { gates } = play.quests.tracks[0]
+      play.player.p.copy(gates[play.quests.race?.n ?? 0].p)
+    }
+    const total = await page.evaluate(() => window.lab.play.quests.tracks[0].gates.length)
+    for (let i = 0; i < total; i++) {
+      await page.evaluate(ring)
+      await frames(8)
+    }
+    assert.match(await page.textContent('#card'), /R to race again/)
+    await page.keyboard.press('r')
+    await until(() => window.lab.play.quests.race)
+    await page.waitForSelector('#gap.live')
+    assert.match(await page.textContent('#gap'), /\d\.\d s.*your ghost/)
+    await frames(20)
+    await page.screenshot({ path: 'test-output/ghost.png' })
+    // Another R starts over at once.
+    const before = await page.evaluate(() => window.lab.play.quests.race.time)
+    await page.keyboard.press('r')
+    await page.waitForFunction((t) => (window.lab.play.quests.race?.time ?? 0) < t, before)
+    await page.keyboard.press('p')
+    await page.click('#title')
+    await page.evaluate(() => {
+      localStorage.clear()
+      window.lab.store.wipe()
+    })
+    console.log('Keyboard retry kept a beaten squad, and a trial raced its own ghost')
+  }
+  if (!live) await retryAndRace()
   await visitPassage(live ? 'pages' : 'local')
   await visitPassage(live ? 'pages-swing' : 'local-swing', true)
   await visitMarkets(live ? 'pages' : 'local')

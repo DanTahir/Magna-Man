@@ -98,6 +98,7 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
     d.life = 0
     d.mesh.visible = false
     fx.burst(d.p, 0xff9a45, 60, 12, 0.5)
+    fx.impact?.blast(d.p, 1)
     sound('boom', d.p)
     const away = a.p.clone().sub(d.p)
     if (harm && away.length() < 3.6) fight.hurt(a, 12, away.normalize(), null)
@@ -115,6 +116,7 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
       if (hearts[i]) hearts[i].visible = false
       if (i < 4) {
         fx.burst(world(pods[i], ship.position), 0xffb060, 160, 20, 1)
+        fx.impact?.blast(world(pods[i], ship.position), 2.4)
         sound('boom', ship.position)
         v.add(new V((i % 2 ? -1 : 1) * 9, -7, 0))
         mode = 'reel'
@@ -154,6 +156,7 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
         fx.burst(ship.position.clone().add(new V().randomDirection().multiplyScalar(5)), 0xff8a3a, 26, 9, 0.8)
       if (Math.random() < dt * 5) sound('boom', ship.position)
       if (ship.position.y < 4 || clock > 6) {
+        fx.impact?.blast(ship.position, 4)
         for (let i = 0; i < 6; i++)
           fx.burst(
             ship.position.clone().add(new V().randomDirection().multiplyScalar(4)),
@@ -245,8 +248,10 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
         if (mode === 'charge') sound('charge', ship.position)
       }
       if (mode === 'sweep') {
-        if (clock < 0.7) threats.push({ point: ship.position, urgency: clock / 0.7 })
-        else if (Math.floor(clock * 11) !== Math.floor((clock - dt) * 11) && clearShot()) {
+        if (clock < 0.7) {
+          threats.push({ point: ship.position, urgency: clock / 0.7 })
+          fx.impact?.warn(muzzle, clock / 0.7, 1.1)
+        } else if (Math.floor(clock * 11) !== Math.floor((clock - dt) * 11) && clearShot()) {
           const aim = a.p.clone().addScaledVector(a.v, 0.24)
           aim.add(new V(Math.sin(t * 7), Math.cos(t * 5), Math.sin(t * 6)).multiplyScalar(1.3))
           fight.tracer(muzzle, aim, {
@@ -257,6 +262,7 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
             owner: cores.find((c) => c.hp > 0),
           })
           fx.burst(muzzle, 0xffc060, 8, 6, 0.16)
+          fx.impact?.flash(muzzle, 1.5, 0xffb45a)
           sound('shot', ship.position)
         }
         if (clock > 3.1) {

@@ -2,11 +2,13 @@ import * as T from 'three'
 import { mood } from './mood.js'
 import { sites } from './fight.js'
 import { races, courier, caches, visible, clear } from './routes.js'
+import { ghosts, recorder } from './ghost.js'
 
 const V = T.Vector3
 const key = 'magna-man'
 export function progress() {
-  let data = { cores: [], medals: {}, best: 0, done: false }
+  // `reach` holds the furthest a failed attempt got, from 0 to 1, per contract.
+  let data = { cores: [], medals: {}, best: 0, done: false, reach: {} }
   try {
     data = { ...data, ...JSON.parse(localStorage.getItem(key)) }
   } catch {
@@ -22,7 +24,7 @@ export function progress() {
       }
     },
     wipe() {
-      Object.assign(data, { cores: [], medals: {}, best: 0, done: false })
+      Object.assign(data, { cores: [], medals: {}, best: 0, done: false, reach: {} })
       this.save()
     },
   }
@@ -38,6 +40,10 @@ export const perks = [
 export function missions({ scene, city, models, fight, boss, audio, hud, store, end }) {
   const { boxes } = city
   let chapter, step, clock, wait, queue, line, list, chase, race, ambush, hour, storm, bolt, said
+  let last = null,
+    gap = null,
+    bar = null
+  const shadows = ghosts()
   const tracks = races(boxes),
     spots = caches(city),
     route = courier(),
@@ -87,7 +93,8 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     said.add(id)
     radio(...args)
   }
-  function open(n) {
+  // `kept` comes from a failed attempt. What was already won stays won.
+  function open(n, kept = null) {
     chapter = n
     step = clock = 0
     wait = 0
@@ -102,15 +109,33 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     ][n]
     hud.card(n < 4 ? 'Contract ' + (n + 1) + ' of 4' : 'Free roam', title, brief)
     audio.sound('chapter')
+    const tell = kept ? () => {} : radio
+    if (kept)
+      radio(
+        'SABLE',
+        {
+          0: kept.teams.length
+            ? 'The suit is back up. ' + (3 - kept.teams.length) + ' to go, the rest stay down.'
+            : 'The suit is back up. Watch for the glint. They always aim before they fire.',
+          1: kept.grip
+            ? 'The suit is back up. Its shielding never recovered, so you are halfway there.'
+            : 'The suit is back up. The drone is still circling the district.',
+          2: kept.jammers.length
+            ? 'The suit is back up. The jammers you broke are still broken.'
+            : 'The suit is back up. Three jammers, same as before.',
+          3: 'The suit is back up, and WARDEN had time to patch itself. Keep moving across the beam.',
+          4: 'The suit is back up. They cleared out while you were down.',
+        }[n]
+      )
     if (n === 0) {
-      radio('SABLE', 'Three Halcyon squads just went loud. They brought your name and a very good photo.')
-      radio('SABLE', 'Swing down the avenue and take them apart. Red markers are theirs.')
+      tell('SABLE', 'Three Halcyon squads just went loud. They brought your name and a very good photo.')
+      tell('SABLE', 'Swing down the avenue and take them apart. Red markers are theirs.')
     }
     if (n === 1) {
-      chase = { u: 0.02, grip: 0, speed: 24 }
+      chase = { u: 0.02, grip: kept?.grip ?? 0, speed: 24 }
       runner.visible = true
-      radio('SABLE', 'That last squad pushed a file to a courier drone. It is leaving down the avenue.')
-      radio('SABLE', 'Stay close until its shielding drops, then hook it with F.')
+      tell('SABLE', 'That last squad pushed a file to a courier drone. It is leaving down the avenue.')
+      tell('SABLE', 'Stay close until its shielding drops, then hook it with F.')
     }
     if (n === 2) {
       const places = ['130,208', '-208,130', '286,-52'].map((at) => {
@@ -120,42 +145,98 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
       list = places.map(([x, y, z], i) => {
         masts[i].position.set(x, y, z)
         pulse[i].position.set(x, y + 4.5, z)
-        masts[i].visible = pulse[i].visible = true
+        masts[i].visible = true
+        const broken = !!kept?.jammers.includes(i)
+        pulse[i].visible = !broken
+        if (broken) return { at: new V(x, y + 1, z), e: { hp: 0, max: 12 }, woke: true }
         const e = fight.spawn('core', x, y + 4.5, z, { team: 9, i, hp: 12, hidden: true })
         return { at: new V(x, y + 1, z), e, woke: false }
       })
-      radio('SABLE', 'The file is a kill order for the whole power grid. Three jammers are already up.')
-      radio('VOSS', 'Magna-Man. You are holding stolen Halcyon property. You are also wearing it.')
+      tell('SABLE', 'The file is a kill order for the whole power grid. Three jammers are already up.')
+      tell('VOSS', 'Magna-Man. You are holding stolen Halcyon property. You are also wearing it.')
     }
     if (n === 3) {
-      radio('VOSS', 'I had hoped to keep the suit intact. WARDEN, you are cleared over Koi Court.')
-      radio('SABLE', 'It flies on four reactors. Wear one down, or hook on and rip it out by hand.')
+      tell('VOSS', 'I had hoped to keep the suit intact. WARDEN, you are cleared over Koi Court.')
+      tell('SABLE', 'It flies on four reactors. Wear one down, or hook on and rip it out by hand.')
     }
     if (n === 4) {
       wait = 24
       for (const [i, o] of orbs.entries()) o.visible = !store.data.cores.includes(i)
-      radio(
+      tell(
         'SABLE',
         store.data.done
           ? 'Quiet night. Well, quiet for here.'
           : 'Voss is running. The city saw everything. Go stretch your arms.'
       )
-      radio('SABLE', 'There are time trials at the green rings, and loose iron cores all over town.')
+      tell('SABLE', 'There are time trials at the green rings, and loose iron cores all over town.')
     }
   }
-  function begin(n = 0, night = [0, 0.22, 0.45, 1, 0][n]) {
+  function begin(n = 0, night = [0, 0.22, 0.45, 1, 0][n], kept = null) {
     queue = []
     said = new Set()
+    // Lines about progress that a retry keeps have been heard already.
+    if (kept?.teams.length) said.add('one')
+    if (kept?.teams.length > 1) said.add('two')
+    if (kept?.grip) said.add('half')
     line = null
-    race = ambush = null
+    race = ambush = last = gap = bar = null
     storm = n >= 3 && n < 4 ? 1 : 0
     bolt = 4
     hour = night
     mood.night.value = night
     boss.stop()
     for (const o of [runner, ...masts, ...pulse, ...hoops, ...orbs]) o.visible = false
-    fight.reset(n === 0)
-    open(n)
+    fight.reset(n === 0, kept?.teams)
+    open(n, kept)
+  }
+  // A finished contract has nothing left to come close to.
+  function pass(next) {
+    store.data.reach[chapter] = 1
+    store.save()
+    open(next)
+  }
+  // Retry: the same contract, minus the parts that were already finished. The
+  // boss fight itself always starts over, but the way to the court does not.
+  function again() {
+    const kept = {
+      teams: chapter === 0 ? [0, 1, 2].filter((i) => !alive(i)) : [],
+      grip: chapter === 1 && chase.grip >= 0.5 ? 0.5 : 0,
+      jammers: chapter === 2 ? [0, 1, 2].filter((i) => list[i].e.hp <= 0) : [],
+      court: chapter === 3 && step > 0,
+    }
+    begin(chapter, hour, kept)
+    return kept
+  }
+  // How far this contract got, for the defeat screen. Free roam has no end.
+  function standing() {
+    const sum = (foes) => foes.reduce((n, e) => n + Math.max(0, e.hp) / e.max, 0)
+    if (chapter === 0) {
+      const left = fight.foes.filter((e) => e.team < 3 && e.hp > 0)
+      return {
+        value: 1 - sum(left) / 12,
+        note: 12 - left.length + ' of 12 hunters down',
+        goal: 'All squads down',
+      }
+    }
+    if (chapter === 1)
+      return {
+        value: chase.grip,
+        note: 'Courier shielding ' + Math.round(chase.grip * 100) + '% down',
+        goal: 'Drone open',
+      }
+    if (chapter === 2) {
+      const left = list.filter(({ e }) => e.hp > 0)
+      return {
+        value: 1 - sum(left.map((j) => j.e)) / 3,
+        note: 3 - left.length + ' of 3 jammers down',
+        goal: 'Grid restored',
+      }
+    }
+    if (chapter === 3)
+      return step
+        ? { value: 1 - (bar?.health ?? 0), note: bar?.note ?? 'WARDEN is down', goal: 'WARDEN down' }
+        : { value: 0, note: 'WARDEN not reached', goal: 'WARDEN down' }
+    return null
   }
   function squad(at, types, team = 7, area = undefined) {
     types.forEach((type, i) => {
@@ -210,9 +291,11 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
   }
   const medal = (track, time) => ['Gold', 'Silver', 'Bronze'][track.medals.findIndex((m) => time <= m)]
 
-  function roam(a, before, dt, t, style) {
+  function roam(a, before, dt, t, style, keys) {
     if (race) {
       race.time += dt
+      race.tape.add(race.time, a, keys)
+      gap = race.ghost ? race.ghost.gap(race.time, a.p) : null
       const g = race.track.gates[race.n]
       const side = (p) => p.clone().sub(g.p).dot(g.dir)
       const flat = a.p.clone().sub(g.p)
@@ -230,20 +313,33 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
             rank = medal(race.track, time)
           if (!best || time < best) store.data.medals[name] = Math.round(time * 100) / 100
           store.save()
+          // A best time from before ghosts existed gets its first ghost here.
+          if (!race.ghost || time < race.ghost.time) {
+            race.tape.add(time, a, {})
+            shadows.put(name, {
+              time: Math.round(time * 100) / 100,
+              data: race.tape.data,
+            })
+          }
           hud.card(
             name,
             time.toFixed(2) + ' s',
             (rank ? rank + ' medal' : 'Bronze is ' + race.track.medals[2] + ' s') +
-              (best && time < best ? ' · new best' : '')
+              (best
+                ? time < best
+                  ? ' · ' + (best - time).toFixed(2) + ' s faster than before'
+                  : ' · ' + (time - best).toFixed(2) + ' s off your best'
+                : '') +
+              ' · R to race again'
           )
           audio.sound(rank ? 'chapter' : 'arrival')
           style('Trial complete', 500)
-          race = null
+          race = gap = null
           return show([], 0)
         }
       } else if (race.time > race.track.medals[2] * 2.2 || a.p.distanceTo(g.p) > 190) {
-        hud.notify('Trial abandoned')
-        race = null
+        hud.notify('Trial abandoned  ·  R to try again')
+        race = gap = null
         return show([], 0)
       }
       show(race.track.gates, race.n)
@@ -260,7 +356,9 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
       hoops[i].rotation.set(0, Math.atan2(g.dir.x, g.dir.z) + Math.sin(t * 0.8) * 0.12, 0)
       hoops[i].scale.setScalar(1)
       if (!race && a.p.distanceTo(g.p) < 5.4) {
-        race = { track, n: 1, time: 0 }
+        race = { track, n: 1, time: 0, tape: recorder(), ghost: shadows.get(track.name) }
+        last = track
+        race.tape.add(0, a, keys)
         audio.sound('gate')
         const best = store.data.medals[track.name]
         hud.notify(
@@ -336,7 +434,33 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     a.reach = n >= 40 ? 1.8 : n >= 24 ? 1.5 : 1
   }
 
-  function update(a, before, dt, t, { style, threats, tether }) {
+  // Back to just before the first ring of the latest trial, always at the same
+  // place and speed, so two attempts can be compared.
+  function restart(a) {
+    if (chapter !== 4 || !last) return false
+    const { p, dir } = last.gates[0]
+    race = gap = null
+    show([], 0)
+    for (const back of [16, 12, 9, 7]) {
+      a.p.copy(p).addScaledVector(dir, -back)
+      if (clear(boxes, a.p, 1.1) && visible(boxes, a.p, p)) break
+    }
+    a.v.copy(dir).multiplyScalar(22).setY(4)
+    Object.assign(a, {
+      rope: null,
+      zip: null,
+      wall: null,
+      slam: 0,
+      dash: 0,
+      flip: 0,
+      blade: 0,
+      ground: false,
+    })
+    a.dashes = a.spare
+    return Math.atan2(dir.x, -dir.z)
+  }
+
+  function update(a, before, dt, t, { style, threats, keys }) {
     clock += dt
     column.material.uniforms.time.value = t
     // One transmission at a time, with a beat between them.
@@ -362,7 +486,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     if (mood.flash.value > 0.1 && Math.random() < 0.2) mood.flash.value *= 1.7
     mood.flash.value = Math.min(1.2, mood.flash.value)
 
-    let bar = null
+    bar = null
     if (chapter === 0) {
       const down = [0, 1, 2].filter((i) => !alive(i)).length
       hud.objective('Iron sunset', 'Hunter teams  ' + down + ' / 3')
@@ -371,7 +495,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
         once('two', 'SABLE', 'Two for two. Watch the big one, his shield eats dust. Slam him or get behind.')
       if (down === 3) {
         if (!wait) wait = clock
-        if (clock > wait + 3) open(1)
+        if (clock > wait + 3) pass(1)
       }
     } else if (chapter === 1) {
       const gap = runner.position.distanceTo(a.p)
@@ -413,7 +537,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
         style('Signal recovered', 600)
         audio.sound('boom')
         hour = 0.45
-        open(2)
+        pass(2)
       }
     } else if (chapter === 2) {
       let left = 0
@@ -458,7 +582,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
           for (const m of masts) m.visible = false
           hour = 1
           storm = 1
-          open(3)
+          pass(3)
         }
       }
     } else if (chapter === 3) {
@@ -478,15 +602,15 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
           if (!wait) wait = clock
           if (clock > wait + 3.4) {
             store.data.done = true
-            store.save()
             storm = 0
             hour = 0
-            open(4)
+            pass(4)
+            store.save()
             end('won')
           }
         }
       }
-    } else roam(a, before, dt, t, style)
+    } else roam(a, before, dt, t, style, keys)
     const mark = targets(a)[0]
     column.visible =
       !!mark && chapter < 4 && chapter !== 1 && !(chapter === 3 && step) && mark.p.distanceTo(a.p) > 30
@@ -512,7 +636,16 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
   }
   return {
     begin,
+    again,
+    standing,
+    restart,
     update,
+    get race() {
+      return race
+    },
+    get gap() {
+      return gap
+    },
     event,
     targets,
     apply,

@@ -22,6 +22,7 @@ import { mood } from './mood.js'
 const $ = (id) => document.getElementById(id)
 const canvas = $('world')
 let state = 'menu',
+  closed = 0,
   time = 0,
   last = 0
 async function boot() {
@@ -85,12 +86,16 @@ async function boot() {
     ['Sprint, dive in the air', 'Shift'],
     ['Ground slam', 'C'],
     ['Day or night, free roam', 'T'],
+    ['Race the last trial again', 'R'],
     ['Pause', 'Esc'],
   ]
     .map(([a, b]) => '<div>' + a + '<kbd>' + b + '</kbd></div>')
     .join('')
   const hud = display()
-  const play = game(world, camera, city, models, audio, panel, { hud, store, settings, post })
+  // The pad is read further down. Nothing shakes before then.
+  let pad = null
+  const rumble = (...force) => pad?.rumble(...force)
+  const play = game(world, camera, city, models, audio, panel, { hud, store, settings, post, rumble })
   // A chapter list and settings share the pause panel.
   const options = settingsPanel(settings, () => audio.levels())
   const chapters = document.createElement('div')
@@ -102,6 +107,11 @@ async function boot() {
     chapters.append(b)
   })
   $('hint').after(options, chapters)
+  const tally = document.createElement('div')
+  tally.id = 'tally'
+  tally.innerHTML =
+    '<div><b></b><output></output></div><div class="run"><i></i><u></u></div><div><span></span><span></span></div>'
+  $('brief').after(tally)
   const k = play.keys,
     pressed = new Set()
   const halo = ironHalo(portrait)
@@ -168,6 +178,51 @@ async function boot() {
       innerHeight
     )
   }
+  // Compile every shader and upload every mesh and texture while the button still
+  // says so. Otherwise the first swing and the first squad freeze the picture.
+  async function warm() {
+    const pause = (ms = 0) => new Promise((ok) => setTimeout(ok, ms))
+    $('startText').textContent = 'Warming up'
+    await pause(20)
+    audio.init(false)
+    for (const o of Object.values(assets)) if (o?.isTexture) renderer.initTexture(o)
+    const restore = play.prime()
+    try {
+      const at = play.position
+      camera.position.copy(at).y += 2
+      camera.near = 0.085
+      camera.updateProjectionMatrix()
+      const look = (yaw) => {
+        camera.rotation.set(-0.12, yaw, 0, 'YXZ')
+        camera.updateMatrixWorld()
+        traffic(camera, 0)
+        sky(camera, 0, false, at)
+      }
+      look(0)
+      post.begin()
+      const ready = [renderer.compileAsync(world, camera), renderer.compileAsync(portrait, lens)]
+      post.prepare()
+      await Promise.race([Promise.all(ready), pause(15000)])
+      // One look in each direction puts the whole street on the graphics card.
+      for (let i = 0; i < 4; i++) {
+        look((i * Math.PI) / 2)
+        post.begin()
+        renderer.render(world, camera)
+        post.end(camera, 0, 1)
+        await pause()
+      }
+    } finally {
+      camera.near = 0.075
+      restore()
+    }
+  }
+  try {
+    await warm()
+  } catch (e) {
+    // The game also runs cold. It only stutters a little at first.
+    console.warn(e)
+  }
+  titleScene()
   $('startText').textContent = store.data.done ? 'Free roam' : 'Start game'
   $('showroom').disabled = $('controls').disabled = $('audio').disabled = false
   $('start').disabled = false
@@ -227,6 +282,8 @@ async function boot() {
     $('audio').hidden = mode !== 'pause'
     $('title').hidden = mode === 'controls'
     const report = ['lost', 'won'].includes(mode)
+    closed = performance.now()
+    score(mode === 'lost' ? play.outcome : null)
     $('bindings').hidden = $('hint').hidden = options.hidden = report
     chapters.hidden = mode === 'controls' || mode === 'lost'
     $('hint').textContent =
@@ -234,7 +291,13 @@ async function boot() {
     const labels = {
       lost: [
         'Suit offline',
-        'The weave could not hold. Dash through incoming fire, and keep cuts coming: every takedown restores the suit.',
+        [
+          'Retry keeps every squad you have beaten down. Every takedown restores the suit.',
+          'Retry keeps half of its shielding down, once you have got that far. Every takedown restores the suit.',
+          'Retry keeps every jammer you have broken. Every takedown restores the suit.',
+          'WARDEN gets repaired, but you never have to cross the city to it twice. A dash slips the beam.',
+          'Every iron core and medal is safe. Retry puts you back on the last quiet spot you stood on.',
+        ][play.chapter],
         'Retry',
       ],
       won: [
@@ -251,6 +314,31 @@ async function boot() {
     $('brief').textContent = labels[1]
     $('resume').textContent = labels[2]
   }
+  // One honest bar: how far this attempt got, the best one so far, and the goal.
+  function score(run) {
+    tally.hidden = !run
+    if (!run) return
+    const percent = (v) => Math.min(99, Math.floor(v * 100)) + '%'
+    const [head, bar, foot] = tally.children
+    head.firstChild.textContent = run.note
+    head.lastChild.textContent = percent(run.value)
+    bar.firstChild.style.width = run.value * 100 + '%'
+    const fresh = run.value > run.best,
+      known = run.best > 0 && run.best < 1
+    bar.lastChild.hidden = !known
+    bar.lastChild.style.left = run.best * 100 + '%'
+    foot.firstChild.textContent =
+      run.best >= 1
+        ? 'Finished before'
+        : fresh && known
+          ? 'Furthest yet, ' + percent(run.best) + ' before'
+          : known
+            ? 'Best attempt ' + percent(run.best)
+            : 'First attempt'
+    foot.lastChild.textContent = run.goal
+  }
+  // The key that was held in the fight must not skip the result.
+  const retry = () => state === 'lost' && performance.now() - closed > 350 && start('retry')
   function resume() {
     if (state === 'controls') menuScreen()
     else start(state === 'lost' ? 'retry' : undefined)
@@ -294,7 +382,16 @@ async function boot() {
       else if (state === 'controls') menuScreen()
       return
     }
+    if (state === 'lost' && ['Enter', 'NumpadEnter', 'Space', 'KeyR'].includes(e.code)) {
+      // A focused button would answer to the same key a second time.
+      if (e.code === 'KeyR' || !document.activeElement?.matches?.('.panel button')) {
+        e.preventDefault()
+        retry()
+      }
+      return
+    }
     if (state !== 'play') return
+    if (e.code === 'KeyR') play.again()
     if (/^(Digit|Numpad)[123]$/.test(e.code)) play.selectFloor(Number(e.code.at(-1)) - 1)
     if (e.code === 'KeyF') hook()
     if (e.code === 'KeyQ') k.dash = true
@@ -335,12 +432,13 @@ async function boot() {
   document.addEventListener('pointerlockchange', () => {
     if (state === 'play' && !document.pointerLockElement) panel('pause')
   })
-  const pad = gamepad(play, pressed, settings, (what) => {
+  pad = gamepad(play, pressed, settings, (what) => {
     if (what === 'pause') panel('pause')
+    else if (what === 'again') play.again()
     else if (what === 'hook') hook()
     else if (state === 'menu' && what === 'confirm') $('start').click()
     else if (state !== 'menu' && state !== 'showroom') {
-      if (what === 'confirm') resume()
+      if (what === 'confirm') state === 'lost' ? retry() : resume()
       else if (state !== 'lost') menuScreen()
     } else if (state === 'showroom' && what === 'back') menuScreen()
   })

@@ -45,6 +45,8 @@ export function film(renderer) {
     steps: { value: 28 },
     sense: { value: 0 },
     hurt: { value: 0 },
+    // Screen position, radius and strength of the air a heavy impact displaces.
+    ripple: { value: new T.Vector4() },
     seconds: { value: 0 },
     cameraWorld: { value: new T.Matrix4() },
   }
@@ -157,6 +159,7 @@ export function film(renderer) {
     ${depthGLSL}
     uniform sampler2D airMap,bloomMap,streakMap;
     uniform float rush,sense,hurt,night;
+    uniform vec4 ripple;
     // Fit of the ACES reference and output transforms by Stephen Hill (MIT).
     vec3 filmic(vec3 x){
       x=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777)*x;
@@ -166,18 +169,23 @@ export function film(renderer) {
     void main(){
       vec2 off=v-.5;
       float rim=dot(off,off);
-      vec3 base=texture2D(source,v).rgb;
+      // One thin pressure front bends the picture as it passes, then it is gone.
+      vec2 from=(v-ripple.xy)*vec2(frustum.w/max(.001,frustum.z),1.);
+      float gap=length(from);
+      float front=(gap-ripple.z)*(9.-4.*min(1.,ripple.z));
+      vec2 at=v+from/max(.001,gap)*front*exp(-front*front)*ripple.w;
+      vec3 base=texture2D(source,at).rgb;
       if(any(isnan(base)))base=vec3(0.);
       // A short shutter and lens fringe at the edges. The character stays sharp.
       float shutter=rush*smoothstep(.05,.36,rim);
       float fringe=(.0011+.0042*shutter+.004*sense)*rim*4.;
       if(shutter>.002){
         vec2 s=off*shutter*.0105;
-        base=(base*2.+texture2D(source,v-s).rgb+texture2D(source,v+s).rgb
-          +texture2D(source,v-s*2.).rgb+texture2D(source,v-s*3.).rgb)/6.;
+        base=(base*2.+texture2D(source,at-s).rgb+texture2D(source,at+s).rgb
+          +texture2D(source,at-s*2.).rgb+texture2D(source,at-s*3.).rgb)/6.;
       }
-      base.r=mix(base.r,texture2D(source,v+off*fringe).r,.82);
-      base.b=mix(base.b,texture2D(source,v-off*fringe).b,.82);
+      base.r=mix(base.r,texture2D(source,at+off*fringe).r,.82);
+      base.b=mix(base.b,texture2D(source,at-off*fringe).b,.82);
       // Depth-aware upsampling keeps shafts and shading behind silhouettes.
       float z=depth(v),w=.0001;
       vec4 sky=vec4(0.);
@@ -231,6 +239,7 @@ export function film(renderer) {
       float grain=fract(52.982*fract(dot(gl_FragCoord.xy+fract(seconds*7.)*61.,vec2(.06711056,.00583715))));
       gl_FragColor=vec4(x+(grain-.5)*.017,1.);
     }`)
+  const passes = [airPass, airBlur, merge, shrink, grow, blur, finish, smooth]
   const size = new T.Vector2()
   function pass(material, from, to, scale = 1) {
     quad.material = material
@@ -266,6 +275,14 @@ export function film(renderer) {
   }
   return {
     params,
+    // Start compiling every pass at once. Only the last one draws to the screen.
+    prepare() {
+      for (const material of passes) {
+        quad.material = material
+        renderer.setRenderTarget(material === smooth ? null : display)
+        renderer.compile(screen, camera)
+      }
+    },
     resize() {
       renderer.getDrawingBufferSize(size)
       const { x, y } = size

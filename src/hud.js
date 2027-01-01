@@ -21,7 +21,8 @@ export function display() {
       'flow',
       '<div class="rank"><b>D</b><i></i></div><div class="sum"><strong>0</strong><em></em></div><ul></ul>'
     ),
-    chief = make('chief', '<small></small><div><i></i></div><span></span>')
+    chief = make('chief', '<small></small><div><i></i></div><span></span>'),
+    lead = make('gap', '<b></b><span></span>')
   const dash = document.createElement('span')
   dash.id = 'dash'
   $('line').after(dash)
@@ -127,7 +128,24 @@ export function display() {
     ctx.restore()
   }
 
-  function draw({ camera, a, result, preview, ledge, hook, marks, threats, style, bar, speed, dt, state }) {
+  function draw(view) {
+    const {
+      camera,
+      a,
+      result,
+      preview,
+      ledge,
+      hook,
+      marks,
+      threats,
+      style,
+      bar,
+      gap,
+      calm,
+      speed,
+      dt,
+      state,
+    } = view
     const w = innerWidth,
       h = innerHeight,
       ratio = Math.min(2, devicePixelRatio || 1)
@@ -230,7 +248,7 @@ export function display() {
     if (dash.textContent !== vents) dash.textContent = vents
     $('damage').style.opacity = Math.max(
       a.hit * 2.1,
-      a.hp < 35 ? 0.22 + 0.16 * Math.sin(performance.now() / 190) : 0
+      a.hp < 35 ? (calm ? 0.24 : 0.22 + 0.16 * Math.sin(performance.now() / 190)) : 0
     )
 
     flow.classList.toggle('live', style.heat > 0 || style.idle > 0)
@@ -250,6 +268,20 @@ export function display() {
       chief.children[0].textContent = bar.name
       chief.children[1].firstChild.style.width = bar.health * 100 + '%'
       chief.children[2].textContent = bar.note
+    }
+    // Racing yourself: seconds ahead of or behind the best run, as they change.
+    const racing = Number.isFinite(gap)
+    lead.classList.toggle('live', racing)
+    if (racing) {
+      const tenths = Math.round(gap * 10)
+      if (last.gap !== tenths) {
+        last.gap = tenths
+        lead.firstChild.textContent =
+          (tenths > 0 ? '+' : tenths < 0 ? '−' : '±') + (Math.abs(tenths) / 10).toFixed(1) + ' s'
+        lead.lastChild.textContent =
+          tenths > 0 ? 'behind your ghost' : tenths < 0 ? 'ahead of your ghost' : 'level with your ghost'
+        lead.dataset.side = tenths > 0 ? 'behind' : 'ahead'
+      }
     }
     tips += dt
     if (tips > 14 && $('tips').textContent) $('tips').textContent = ''
@@ -284,6 +316,11 @@ export function display() {
       void card.offsetWidth
       card.classList.add('live')
       cardTime = 4.6
+    },
+    // The result of the last trial must not cover the start of the next one.
+    dismiss() {
+      card.classList.remove('live')
+      cardTime = 0
     },
     radio(line) {
       radio.classList.toggle('live', !!line)

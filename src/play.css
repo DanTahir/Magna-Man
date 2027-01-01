@@ -284,3 +284,87 @@
   scrollbar-color: #ffffff3d transparent;
   scrollbar-width: thin;
 }
+
+/* Defeat screen: how far the attempt got, the best one so far, and the goal. */
+#tally {
+  margin: 20px 0 6px;
+}
+#tally[hidden],
+#tally u[hidden] {
+  display: none;
+}
+#tally > div:not(.run) {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
+}
+#tally b {
+  font-weight: 600;
+  font-size: clamp(17px, 2.2vh, 21px);
+}
+#tally output {
+  font: italic 900 clamp(34px, 5vh, 50px)/1 'Barlow Condensed';
+}
+#tally .run {
+  position: relative;
+  height: 12px;
+  margin: 9px 0 8px;
+  background: #ffffff1f;
+}
+#tally .run i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff183c, #ff8a4d);
+  animation: fill 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#tally .run u {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: #fff;
+}
+#tally span {
+  font-size: 13px;
+  color: #cdd3ee;
+}
+@keyframes fill {
+  from {
+    width: 0;
+  }
+}
+/* Time trials: the lead over your own best run. */
+#gap {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+  padding: 8px 26px 9px;
+  background: linear-gradient(90deg, transparent, #090b1eb0 22%, #090b1eb0 78%, transparent);
+}
+#gap.live {
+  opacity: 1;
+}
+#gap b {
+  display: block;
+  font: italic 900 clamp(32px, 4.8vh, 48px)/0.95 'Barlow Condensed';
+  color: #5dffc0;
+}
+#gap[data-side='behind'] b {
+  color: #ffb34d;
+}
+#gap span {
+  font-size: 12px;
+  color: #e3e7ff;
+}
+@media (prefers-reduced-motion: reduce) {
+  #tally .run i {
+    animation: none;
+  }
+}

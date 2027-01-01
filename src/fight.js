@@ -17,15 +17,20 @@ export const sites = [
   return Object.assign([x, y, z], { area: { x, z, half: [8.3, 6, 9][i], depth: [3.6, 6, 9][i] } })
 })
 const palette = [0xff3457, 0xffc65b, 0x6fe9ff]
-// Rules for each opponent. Ranges are metres and times are seconds.
+// Rules for each opponent. Ranges are metres and times are seconds. `tell` is the
+// warning before every attack, and `rest` the pause after it.
 export const roster = {
-  rifle: { hp: 6, pace: 3.1, sight: 59, damage: 7, rest: 1.9, points: 100 },
-  lancer: { hp: 6, pace: 9.2, sight: 46, damage: 15, rest: 1.5, points: 140 },
-  heavy: { hp: 22, pace: 1.9, sight: 52, damage: 5, rest: 3.2, scale: 1.24, points: 320 },
-  sniper: { hp: 4, pace: 1.2, sight: 118, damage: 24, rest: 2.6, points: 180 },
-  drone: { hp: 3, pace: 11, sight: 70, damage: 6, rest: 2.1, points: 90, flying: true },
+  rifle: { hp: 6, pace: 3.1, sight: 59, damage: 7, rest: 1.5, tell: 0.4, points: 100 },
+  lancer: { hp: 6, pace: 9.2, sight: 46, damage: 15, rest: 1.5, tell: 0.52, points: 140 },
+  heavy: { hp: 22, pace: 1.9, sight: 52, damage: 5, rest: 3.2, tell: 0.85, scale: 1.24, points: 320 },
+  sniper: { hp: 4, pace: 1.2, sight: 118, damage: 24, rest: 2.6, tell: 1.5, points: 180 },
+  drone: { hp: 3, pace: 11, sight: 70, damage: 6, rest: 1.65, tell: 0.45, points: 90, flying: true },
   core: { hp: 12, pace: 0, sight: 0, damage: 0, rest: 9, points: 400, fixed: true },
 }
+// Someone who has just noticed the suit needs a moment before shooting at it.
+const reaction = 0.34,
+  // Sight is checked about 15 times a second, a few people per frame.
+  glance = 0.066
 const coats = { rifle: 0xfff0d8, lancer: 0x98c9ff, heavy: 0xb9b28a, sniper: 0x7c6f94 }
 
 export function combat(scene, models, boxes, fx, sound, notify, react = () => {}) {
@@ -115,7 +120,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     finished,
     combo = 0,
     lastSwing = -9,
-    now = 0
+    now = 0,
+    from = null
 
   // Stand on the piece of city below, and stay a stride inside its edges.
   function footing(p) {
@@ -171,6 +177,11 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       spin: new V(),
       guard: type === 'heavy',
       aim: new V(),
+      // Where the suit was last seen. Nobody knows more than that through a wall.
+      last: home.clone(),
+      sees: false,
+      look: (i % 4) * 0.017,
+      heading: 0,
     }
     e.max = e.hp
     obj.visible = !hidden
@@ -197,13 +208,14 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     lock.visible = false
     target = null
   }
-  // The opening contract. Later chapters bring their own squads.
-  function reset(opening = true) {
+  // The opening contract. Later chapters bring their own squads, and a retry
+  // leaves out the squads that are already beaten.
+  function reset(opening = true, beaten = []) {
     clear()
     combo = 0
     lastSwing = -9
-    teams = opening ? [4, 4, 4] : [0, 0, 0]
-    finished = !opening
+    teams = [0, 1, 2].map((i) => (opening && !beaten.includes(i) ? 4 : 0))
+    finished = !teams.some(Boolean)
     if (!opening) return
     const squads = [
       ['rifle', 'rifle', 'rifle', 'lancer'],
@@ -211,7 +223,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       ['rifle', 'sniper', 'heavy', 'rifle'],
     ]
     for (const [team, site] of sites.entries())
-      squads[team].forEach((type, i) =>
+      (teams[team] ? squads[team] : []).forEach((type, i) =>
         spawn(
           type,
           site[0] + (i - 1.5) * 3,
@@ -244,13 +256,17 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     }
     e.hp -= n
     e.flash = 0.14
+    // Being hit gives the attacker away, seen or not.
     e.alert = 4
+    if (from) e.last.copy(from)
     if (how !== 'dust' && !e.rules.fixed) {
       e.stagger = Math.max(e.stagger, e.type === 'heavy' ? 0.35 : 0.7)
       e.windup = e.burst = 0
       e.v.add(push)
     }
     fx.burst(e.point, 0xff8438, how === 'dust' ? 12 : 26, 7, 0.28)
+    if (how !== 'dust' && how !== 'fall')
+      fx.impact?.strike(e.point, push, how === 'blade' ? 0.35 : how === 'parry' ? 0.5 : 1)
     react('hit', { e, n, how })
     if (e.hp > 0) return false
     e.hp = 0
@@ -259,7 +275,10 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       e.obj.visible = false
       e.down = 3
     } else fall(e, push.lengthSq() > 4 ? push.clone().setY(Math.max(3.5, push.y)) : new V(0, 4, 0))
-    if (e.type === 'drone') fx.burst(e.point, 0x7fe0ff, 40, 9, 0.5)
+    if (e.type === 'drone') {
+      fx.burst(e.point, 0x7fe0ff, 40, 9, 0.5)
+      fx.impact?.blast(e.point, 0.7)
+    }
     if (e.team < 3) {
       teams[e.team]--
       if (!teams[e.team]) {
@@ -327,9 +346,14 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     return true
   }
 
-  const face = (e, delta, dt) => {
+  const turned = (e, delta) => {
     const want = Math.atan2(-delta.x, -delta.z)
-    const turn = Math.atan2(Math.sin(want - e.obj.rotation.y), Math.cos(want - e.obj.rotation.y))
+    return Math.atan2(Math.sin(want - e.obj.rotation.y), Math.cos(want - e.obj.rotation.y))
+  }
+  // An easy turn for anyone who is not fighting.
+  const turnTo = (e, delta, dt) => (e.obj.rotation.y += turned(e, delta) * (1 - Math.exp(-dt * 3.2)))
+  const face = (e, delta, dt) => {
+    const turn = turned(e, delta)
     // The breacher turns slowly enough to be flanked.
     e.obj.rotation.y += e.type === 'heavy' ? clamp(turn, -1.5 * dt, 1.5 * dt) : turn
   }
@@ -372,7 +396,19 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     }
   }
 
-  function think(e, a, dt, t, from, threats) {
+  // Head or chest in the open is enough, so a thin rail hides nobody.
+  const head = new V(),
+    sight = new V()
+  function spot(e, a, dist) {
+    if (dist >= e.rules.sight) return false
+    for (const y of [0, 0.62]) {
+      head.copy(a.p).y += y
+      const far = sight.copy(head).sub(e.point).length()
+      if (!ray(boxes, e.point, sight.divideScalar(far || 1), far - 0.05)) return true
+    }
+    return false
+  }
+  function think(e, a, dt, t, threats) {
     const { rules } = e
     const delta = a.p.clone().sub(e.point),
       dist = delta.length()
@@ -386,14 +422,26 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     const busy = e.stagger > 0
     e.stagger = Math.max(0, e.stagger - dt)
     e.cool -= dt
-    const sees = dist < rules.sight && !ray(boxes, e.point, delta.clone().normalize(), dist - 0.05)
+    e.look -= dt
+    if (e.look <= 0) {
+      e.look = glance
+      const sees = spot(e, a, dist)
+      // A fresh sighting takes longer to act on than one that was just lost.
+      if (sees && !e.sees) e.cool = Math.max(e.cool, e.alert ? 0.14 : reaction + 0.07 * (e.i % 4))
+      e.sees = sees
+    }
+    const { sees } = e
     e.alert = sees ? 3 : Math.max(0, e.alert - dt)
+    if (sees) e.last.copy(a.p)
+    // Past this point a hidden player is only a memory.
+    if (!sees) delta.copy(e.last).sub(e.point)
+    const known = e.last
     const ready = sees && !busy && a.hp > 0
 
     if (rules.flying) {
       const orbit = t * 0.5 + e.i * 1.57
       const goal = e.alert
-        ? a.p
+        ? known
             .clone()
             .add(new V(Math.cos(orbit) * 12, 4.5 + Math.sin(t * 1.3 + e.i) * 1.6, Math.sin(orbit) * 12))
         : e.home
@@ -406,15 +454,17 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         e.v.multiplyScalar(-0.4).add(new V(0, 2, 0))
       e.point.addScaledVector(e.v, dt)
       e.obj.position.copy(e.point)
-      face(e, delta, dt)
+      // On patrol a drone looks where it flies.
+      if (e.alert) face(e, delta, dt)
+      else if (e.v.lengthSq() > 0.2) turnTo(e, e.v, dt)
       e.obj.rotation.x = clamp(-e.v.dot(delta.clone().normalize()) * 0.03, -0.35, 0.35) + e.flash * 1.6
       e.obj.spin?.(dt)
     } else {
       const { area } = e
       const goal = e.home.clone()
-      if (e.type === 'lancer' && e.alert && Math.abs(delta.y) < 4) goal.copy(a.p)
+      if (e.type === 'lancer' && e.alert && Math.abs(delta.y) < 4) goal.copy(known)
       else if (e.alert && e.type !== 'sniper') {
-        goal.lerp(a.p, 0.77)
+        goal.lerp(known, 0.77)
         goal.x += Math.sin(t * 1.2 + e.i) * 2 + ((e.i % 4) - 1.5) * 2.1
         goal.z += Math.cos(t + e.i) * 1.2
       } else goal.x += Math.sin(t * 0.86 + e.i) * 1.65
@@ -457,15 +507,26 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       }
       e.obj.position.copy(e.point)
       e.obj.position.y -= 1
-      if (!busy) face(e, delta, dt)
+      if (!busy) {
+        if (e.alert) face(e, delta, dt)
+        else {
+          // A guard who has seen nothing scans the roof instead of staring at the suit.
+          if (move.lengthSq() > 1e-7) e.heading = Math.atan2(-move.x, -move.z)
+          const scan = e.heading + Math.sin(t * 0.55 + e.i * 1.7) * 0.8
+          turnTo(e, sight.set(-Math.sin(scan), 0, -Math.cos(scan)), dt)
+        }
+      }
       e.obj.rotation.x = T.MathUtils.damp(e.obj.rotation.x, busy ? 0.42 : e.flash * 1.8, 14, dt)
       walk(
         e.obj,
         t * (e.type === 'lancer' ? 13 : 9) + e.i,
         Math.min(e.type === 'lancer' ? 0.95 : 0.6, (move.length() / (dt || 1)) * 0.32)
       )
+      // Rifles hang low until there is something to aim at, then come up.
       if (e.obj.j?.aim)
-        e.obj.j.aim.rotation.x = clamp(Math.atan2(delta.y - 0.42, Math.hypot(delta.x, delta.z)), -0.58, 0.64)
+        e.obj.j.aim.rotation.x = e.alert
+          ? clamp(Math.atan2(delta.y - 0.42, Math.hypot(delta.x, delta.z)), -0.58, 0.64)
+          : T.MathUtils.damp(e.obj.j.aim.rotation.x, -0.42, 5, dt)
       if (gap > 0.1) e.gap = gap
     }
 
@@ -482,14 +543,19 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       const start = muzzle()
       tracer(start, aim, { enemy: true, owner: e, damage: rules.damage, ...opts })
       fx.burst(start, 0xffbe23, 9, 4, 0.22)
+      fx.impact?.flash(start, e.type === 'sniper' ? 1.5 : 0.75, rules.flying ? 0x9fe8ff : 0xffc46a)
       sound('shot', e.point)
     }
     if (e.windup > 0) {
       e.windup -= dt
-      threats.push({ point: e.point, urgency: clamp(1 - e.windup, 0.2, 1) })
+      const k = clamp(1 - e.windup / rules.tell, 0, 1)
+      threats.push({ point: e.point, urgency: clamp(0.25 + 0.75 * k, 0, 1) })
+      // The glint sits on the weapon itself, so the warning and its source are one.
+      if (e.type !== 'lancer') fx.impact?.warn(muzzle(), k, e.type === 'heavy' ? 0.75 : 0.5)
+      else fx.impact?.warn(muzzle(), k, 0.6)
       if (!ready && e.type !== 'sniper') e.windup = 0
       if (e.type === 'sniper') {
-        if (e.windup > 0.28) e.aim.lerp(lead(150, 0), 1 - Math.exp(-dt * 7))
+        if (e.windup > 0.28 && sees) e.aim.lerp(lead(150, 0), 1 - Math.exp(-dt * 7))
         lock.visible = true
         const start = muzzle()
         const path = e.aim.clone().sub(start),
@@ -506,6 +572,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         if (e.type === 'lancer')
           fx.burst(e.point.clone().addScaledVector(delta.normalize(), 1.2), 0x7fdcff, 24, 7, 0.25)
         if (e.type === 'heavy') e.burst = 16
+        if (e.type === 'rifle') e.burst = 3
+        if (e.type === 'drone') shoot(lead(26, 0.3), { speed: 26, size: 1.8 })
         if (e.type === 'sniper') {
           shoot(e.aim.clone(), { speed: 150, size: 1.7 })
           sound('crack', e.point)
@@ -524,30 +592,20 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
           })
         if (!e.burst) e.cool = rules.rest + 0.13 * (e.i % 4)
       }
-    } else if (ready && e.cool <= 0) {
-      if (e.type === 'lancer') {
-        if (dist < 3) {
-          e.windup = 0.52
-          sound('charge', e.point)
-        }
-      } else if (e.type === 'heavy') {
-        e.windup = 0.85
-        sound('charge', e.point)
-      } else if (e.type === 'sniper') {
-        e.windup = 1.5
-        e.aim.copy(a.p)
-      } else if (e.type === 'drone') {
-        shoot(lead(26, 0.3), { speed: 26, size: 1.8 })
-        e.cool = rules.rest + 0.2 * (e.i % 4)
-      } else e.burst = 3
+    } else if (ready && e.cool <= 0 && (e.type !== 'lancer' || dist < 3)) {
+      e.windup = rules.tell
+      if (e.type === 'sniper') e.aim.copy(a.p)
+      // Close and heavy attacks whine. A rifle or drone only clicks as it locks on.
+      else sound(e.type === 'lancer' || e.type === 'heavy' ? 'charge' : 'aim', e.point)
     }
   }
 
   function update(a, k, hero, camera, dt, t) {
     now = t
     const dir = camera.getWorldDirection(new V())
-    const from = camera.position
+    const eye = camera.position
     const threats = []
+    from = a.p
     let error = 0.078
     target = null
     lock.visible = false
@@ -556,9 +614,9 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         ragdoll(e, dt)
         continue
       }
-      think(e, a, dt, t, from, threats)
+      think(e, a, dt, t, threats)
       if (e.hp <= 0) continue
-      const s = e.point.clone().sub(from)
+      const s = e.point.clone().sub(eye)
       const range = s.length(),
         along = s.dot(dir)
       const aimError = (s.addScaledVector(dir, -along).length() - 0.61) / Math.max(1, range)
@@ -566,7 +624,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         along > 0 &&
         range < 120 &&
         aimError < error &&
-        !ray(boxes, from, e.point.clone().sub(from).normalize(), range - (e.rules.fixed ? 1.4 : 0.05))
+        !ray(boxes, eye, e.point.clone().sub(eye).normalize(), range - (e.rules.fixed ? 1.4 : 0.05))
       ) {
         target = e
         error = aimError
@@ -657,7 +715,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       const start = wrist(hero, a.arm)
       const dest = target
         ? target.point
-        : ray(boxes, from, dir, 124)?.point || from.clone().addScaledVector(dir, 124)
+        : ray(boxes, eye, dir, 124)?.point || eye.clone().addScaledVector(dir, 124)
       const off = dest.clone().sub(start),
         distance = off.length()
       const obstruction = ray(boxes, start, off.normalize(), distance - (target?.rules.fixed ? 1.4 : 0.04))

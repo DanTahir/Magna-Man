@@ -15,8 +15,12 @@ export function soundtrack(settings) {
     ducked = 0,
     playing = false
 
-  function init() {
-    if (ctx) return void ctx.resume()
+  // The first context waits for the sound device, up to a second if it was asleep.
+  // So it is built during loading, and pressing Start only wakes it.
+  let awake = false
+  function init(wake = true) {
+    awake ||= wake
+    if (ctx) return void (wake && ctx.resume())
     ctx = new AudioContext({ latencyHint: 'interactive' })
     limiter = ctx.createDynamicsCompressor()
     Object.entries({ threshold: -13, knee: 9, ratio: 7, attack: 0.004, release: 0.17 }).forEach(
@@ -81,7 +85,13 @@ export function soundtrack(settings) {
     ;[rain, rainTone] = loop(noise, 'highpass', 2600)
     ;[drone] = loop(brown, 'bandpass', 74, 5)
     levels()
-    ctx.resume()
+    if (wake) ctx.resume()
+    else ctx.suspend()
+    // A tab nobody is looking at stays silent and costs nothing.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) ctx.suspend()
+      else if (awake) ctx.resume()
+    })
   }
   function levels() {
     if (!ctx) return
@@ -175,6 +185,7 @@ export function soundtrack(settings) {
     s.start(t, Math.random() * 1.5)
     s.stop(t + time + 0.02)
   }
+  const streak = [0, 3, 5, 8, 10, 12, 15, 17]
   const vary = (n = 0.08) => 1 + (Math.random() - 0.5) * 2 * n
   const recipes = {
     catch(o) {
@@ -211,9 +222,22 @@ export function soundtrack(settings) {
       hiss(o, { from: 5200, to: 900, time: 0.22, gain: 0.32, q: 1.6, attack: 0.02 })
       tone(o, { type: 'triangle', from: 1250 * vary(0.1), to: 860, time: 0.5, gain: 0.08, ring: 1.8 })
     },
-    hit(o) {
+    // Every hit of a streak rings one note higher, in the key of the score.
+    hit(o, step) {
       hiss(o, { type: 'lowpass', from: 3800, to: 260, time: 0.11, gain: 0.34 })
       tone(o, { from: 210 * vary(), to: 60, time: 0.1, gain: 0.32 })
+      if (step)
+        tone(o, {
+          type: 'triangle',
+          from: midi(69 + streak[Math.min(step, streak.length) - 1]),
+          time: 0.2,
+          gain: 0.075,
+          ring: 0.25,
+        })
+    },
+    aim(o) {
+      tone(o, { type: 'square', from: 1480, time: 0.045, gain: 0.05 })
+      tone(o, { type: 'square', from: 1980, time: 0.06, gain: 0.05, delay: 0.07 })
     },
     ping: (o) =>
       tone(o, { type: 'triangle', from: 2700 * vary(0.2), to: 2100, time: 0.2, gain: 0.1, ring: 1.2 }),
@@ -324,9 +348,9 @@ export function soundtrack(settings) {
     'fire',
     'missile',
   ])
-  function sound(key, gain = 1, pan = 0) {
+  function sound(key, gain = 1, pan = 0, step = 0) {
     if (!ctx || !active || gain < 0.02 || !recipes[key]) return
-    recipes[key](out(Math.min(1.3, gain), pan, roomy.has(key)))
+    recipes[key](out(Math.min(1.3, gain), pan, roomy.has(key)), step)
   }
 
   // Score: a slow D minor cycle. Pads always sound. Bass, drums and lead come
@@ -450,7 +474,7 @@ export function soundtrack(settings) {
       nextBeat += tick
     }
   }
-  function mix({ speed, height, combat, night, storm, slow, inside, run }) {
+  function mix({ speed, height, combat, night, storm, slow, hit, inside, run }) {
     if (!ctx) return
     const t = ctx.currentTime
     playing = true
@@ -463,7 +487,8 @@ export function soundtrack(settings) {
     rain.setTargetAtTime((inside ? 0.008 : 0.024) + 0.05 * storm, t, 0.3)
     rainTone.setTargetAtTime(inside ? 900 : 2600, t, 0.3)
     drone.setTargetAtTime(0.09 + 0.16 * night, t, 1)
-    // Slow motion pulls the score underwater.
+    // Slow motion pulls the score underwater, and a heavy hit punches a hole in it.
+    if (hit) ducked = Math.min(ducked, 0.4)
     ducked += ((slow ? 0.28 : 1) - ducked) * 0.16
     music.gain.setTargetAtTime(settings.music * 0.62 * ducked, t, 0.05)
     if (run > 3) {

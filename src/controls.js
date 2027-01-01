@@ -2,7 +2,18 @@ import { clamp } from './motion.js'
 
 // Settings persist between visits. Every reader tolerates blocked storage.
 export function preferences() {
-  const data = { look: 1, invert: false, fov: 60, shake: 1, assist: true, music: 0.7, effects: 0.9 }
+  const data = {
+    look: 1,
+    invert: false,
+    fov: 60,
+    shake: 1,
+    assist: true,
+    music: 0.7,
+    effects: 0.9,
+    rumble: true,
+    // Follows the system setting until the player decides otherwise.
+    calm: !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  }
   try {
     Object.assign(data, JSON.parse(localStorage.getItem('magna-man-settings')))
   } catch {
@@ -55,15 +66,19 @@ export function settingsPanel(settings, changed) {
   range('shake', 'Camera shake and roll', 0, 1, 0.1, percent)
   check('invert', 'Invert vertical look')
   check('assist', 'Camera follows the swing')
+  check('rumble', 'Gamepad vibration')
+  check('calm', 'Less flashing and motion')
   return box
 }
 
 // Standard-mapping pads feed the same key state as the keyboard and mouse.
 export function gamepad(play, pressed, settings, act) {
   const held = new Set()
-  let used = false
-  return (dt, state) => {
+  let used = false,
+    current = null
+  function poll(dt, state) {
     const pad = navigator.getGamepads?.()?.find?.((p) => p?.connected && p.mapping === 'standard')
+    current = pad
     if (!pad) return
     const down = (i) => (pad.buttons[i]?.value ?? 0) > 0.35
     const hit = (i) => {
@@ -82,6 +97,7 @@ export function gamepad(play, pressed, settings, act) {
       return [x * k, y * k]
     }
     const start = hit(9),
+      again = hit(8),
       south = hit(0),
       east = hit(1)
     if (state !== 'play') {
@@ -90,6 +106,7 @@ export function gamepad(play, pressed, settings, act) {
       return
     }
     if (start) return act('pause')
+    if (again) act('again')
     const k = play.keys
     const [mx, my] = stick(0),
       [lx, ly] = stick(2)
@@ -132,4 +149,12 @@ export function gamepad(play, pressed, settings, act) {
     ])
       if (hit(i)) play.selectFloor(floor)
   }
+  // Only a pad that is being played on shakes, never one lying on the desk.
+  poll.rumble = (strong, weak, ms) => {
+    if (!used || !settings.rumble) return
+    current?.vibrationActuator
+      ?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })
+      ?.catch?.(() => {})
+  }
+  return poll
 }

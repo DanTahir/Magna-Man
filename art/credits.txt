@@ -13,8 +13,8 @@ https://polyhaven.com/a/industrial_sunset_02_puresky
 https://polyhaven.com/license
 https://creativecommons.org/publicdomain/zero/1.0/
 
-The billboard and storefront atlases in textures/campaigns.png,
-textures/shops.png, textures/canopy.png and textures/circuit.png were
+The billboard and storefront atlases in textures/campaigns.webp,
+textures/shops.webp, textures/canopy.webp and textures/circuit.webp were
 created with OpenAI image generation.
 https://github.com/DanTahir/Magna-Man/blob/main/art/campaigns.md
 

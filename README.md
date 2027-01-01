@@ -10,6 +10,15 @@ Magna-Man shapes iron through touch. His wrist dispensers feed an unlimited supp
 
 ![Swinging up the opening avenue at sunset](docs/swing.jpg)
 
+## New since 0.7
+
+- **Fairer fights.** Every attack is announced. A glint grows on the weapon before it fires, opponents need a moment to react when they first see you, and nobody tracks you through a wall any more.
+- **Quick retries.** After a defeat, Enter, Space or R puts you straight back in. Squads, jammers and half of the courier's shielding stay beaten, and a retry against WARDEN starts at Koi Court. The defeat screen shows how far you got and your best attempt.
+- **Race your ghost.** Your best run in each time trial flies ahead of you as a see-through figure, with the gap in seconds. R starts the trial again at once.
+- **Impacts with weight.** Slams crack the ground and throw up stone, dust and sparks. Muzzle flashes, explosions, dashes and hard landings have their own effects, and a gamepad vibrates with them.
+- **Smoother start.** Shaders, textures and the sound device are prepared behind the loading button, so the picture no longer freezes for a second when you press Start. Loading itself takes one to two seconds longer. Four large pictures went from 11.6 MB to 2.2 MB.
+- **Less flashing and motion.** A new setting calms the camera, the lightning and the screen effects. It starts switched on if your system asks for reduced motion.
+
 ## New in 0.7
 
 New Meridian has been laid out again from the ground up.
@@ -55,15 +64,17 @@ New Meridian has been laid out again from the ground up.
 | Shift | Sprint on the ground, dive in the air |
 | 1 / 2 / 3 | Choose a floor beside an express lift. F there opens the passage entrance. |
 | T | Switch between day and night in free roam |
+| R | Race the last time trial again |
+| Enter, Space or R | Retry after a defeat |
 | Escape or P | Pause, settings and chapter select |
 
-A standard gamepad works too: right trigger to swing, right bumper to fire, A to jump, B to dash, X for the sword, Y to zip, left trigger to sprint or dive, left bumper to slam.
+A standard gamepad works too: right trigger to swing, right bumper to fire, A to jump, B to dash, X for the sword, Y to zip, left trigger to sprint or dive, left bumper to slam, and View (Back) to race the last trial again.
 
 ## Opponents
 
 | Unit | What to do |
 |---|---|
-| Rifle team | Close the gap. Parry a burst to send it back. |
+| Rifle team | Watch for the glint, then move. Close the gap, or parry a burst to send it back. |
 | Lancer | Rushes with a shock baton. Dash through the swing. |
 | Breacher | The shield stops dust from the front. Get behind him, slam, finish a combo, or tether the shield away. |
 | Sniper | A red line shows the aim. Move when it thickens. |
@@ -125,7 +136,7 @@ blender -b --factory-startup --python-exit-code 1 -P art/blender/metropolis.py
 blender -b --factory-startup --python-exit-code 1 -P art/blender/people.py -- /path/to/human_base_meshes_bundle.blend
 ```
 
-`python art/textures.py <folder>` packs the weathered-metal maps from the Poly Haven originals. See [art credits](art/credits.txt) for the CC0 surfaces, sky and base meshes, and [texture prompts](art/campaigns.md) for the billboard and shop interiors.
+`python art/textures.py <folder>` packs the weathered-metal maps from the Poly Haven originals. `node art/atlases.mjs` converts the full-quality billboard and shop pictures in [art/atlases](art/atlases) to the WebP files that the game loads. It needs Microsoft Edge. See [art credits](art/credits.txt) for the CC0 surfaces, sky and base meshes, and [texture prompts](art/campaigns.md) for the billboard and shop interiors.
 
 The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://github.com/DanTahir/Magna-Man/tree/356bea2). To rebuild its model, run `node art/cast.mjs`, evaluate the output in an empty Sculta scene and export the complete scene to [cast.glb](public/models/cast.glb).
 
@@ -137,14 +148,15 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 - [Furnish](src/furnish.js) sets out trees, cafés, lanterns, cranes and ferries. [Cascade](src/cascade.js) runs the waterfalls and [Broadcast](src/broadcast.js) draws the moving billboards.
 - [Mood](src/mood.js) holds the sun, haze and hour for every hand-written material, and renders one shadow map of the whole district at startup. [Film](src/film.js) adds contact shading, light shafts, bloom, a filmic curve and edge smoothing. Resolution adapts when frames run slow.
 - [Skylife](src/skylife.js) flies the traffic, airships and holograms. A few collision boxes follow the vehicles nearest the player.
-- [Fight](src/fight.js) runs every opponent, [Boss](src/boss.js) runs WARDEN, and [Missions](src/missions.js) runs the story, trials, cores and saved progress. [Routes](src/routes.js) lays out the trials and the courier chase.
+- [Fight](src/fight.js) runs every opponent, [Boss](src/boss.js) runs WARDEN, and [Missions](src/missions.js) runs the story, trials, cores and saved progress. [Routes](src/routes.js) lays out the trials and the courier chase. [Ghost](src/ghost.js) records the best run of each trial and flies it again.
+- [Impact](src/impact.js) draws sparks, stone, dust, ground cracks and flashes from fixed pools, one draw call for each kind.
 - [Sound](src/sound.js) synthesises the score and effects with Web Audio.
 - [Count](src/count.js) sends page visits and game starts on the public site to GoatCounter, without cookies. The offline copy and the dev server never contact it.
 - [Skyways](src/skyways.js), [Arcades](src/arcades.js) and [Levels](src/levels.js) lay out the shopping decks, passages and lifts. [Shoppers](src/shoppers.js) reuse 48 animated rigs for the crowds.
 
 ## Check a change
 
-- `npm test` checks the models, the bent street plan, building forms and their collision, clearances over every walkway, street furniture, traffic lanes, trial gates, the canal, movement, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat and mission reset.
+- `npm test` checks the models, the bent street plan, building forms and their collision, clearances over every walkway, street furniture, traffic lanes, trial gates, the canal, movement, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat, attack warnings, checkpoints, trial ghosts and mission reset.
 - `npm run test:browser` uses Playwright with Microsoft Edge by default. Set `BROWSER_CHANNEL` to another installed Chromium channel if needed. On a machine without a graphics card, add `SLOW=25 VIEW=480x300`. Build first to test both editions offline with networking disabled. Pass `npm run test:browser -- --live` to check the published site. Screenshots go to `test-output/`.
 - `npm run test:traversal` uses the production build. It measures frame intervals, minimum render width, top speed and tether state over a nine-second swing at 1920 × 1080. Run `npm run build` first.
 - Open the game with `#bench` on the end of the address to time full frames on your graphics card at 1080p and 1440p.
