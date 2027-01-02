@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { mood } from './mood.js'
+import { UP, ray } from './motion.js'
 import { sites } from './fight.js'
 import { races, courier, caches, visible, clear } from './routes.js'
 import { ghosts, recorder } from './ghost.js'
@@ -36,10 +37,62 @@ export const perks = [
   [40, 'Full spectrum', 'All three upgrades grow stronger'],
 ]
 
-// The four contracts, then open city: time trials, cores and ambushes.
-export function missions({ scene, city, models, fight, boss, audio, hud, store, end }) {
+// Seven contracts, then open city: time trials, cores and ambushes.
+export const contracts = [
+  ['Iron sunset', 'Break the three hunter teams'],
+  ['Stolen signal', 'Run down the courier drone'],
+  ['Blackout', 'Tear the cores out of three jammers'],
+  ['Warden', 'Bring down the gunship over Koi Court'],
+  ['Smoking Gun', 'Get the witness to the newsroom alive'],
+  ['Eight Eyes', 'Find four teams and put out their eyes'],
+  ['SOLDIER', 'Destroy the machine that was sent for you'],
+]
+export const FREE = contracts.length
+// The hour of each contract, from sunset at 0 to deep night at 1.
+const hours = [0, 0.22, 0.45, 1, 0.2, 1, 0.5, 0]
+// Where the start button leads. Somebody who finished the story before it grew
+// starts at the first new contract.
+export function opening(data) {
+  if (!data.done) return 0
+  for (let n = 4; n < FREE; n++) if (data.reach?.[n] !== 1) return n
+  return FREE
+}
+// Smoking Gun: how far along his way each squad drops in, and who is in it.
+const waves = [
+  [0.05, ['rifle', 'rifle', 'drone']],
+  [0.2, ['rifle', 'lancer', 'drone', 'drone']],
+  [0.36, ['rifle', 'rifle', 'duelist', 'drone']],
+  [0.53, ['heavy', 'rifle', 'drone', 'drone']],
+  [0.69, ['rifle', 'rifle', 'lancer', 'duelist', 'drone']],
+  [0.83, ['heavy', 'rifle', 'rifle', 'drone', 'drone']],
+]
+// Eight Eyes: where each team waits. One holds a plaza, three hold roofs.
+const nests = [
+  { at: [78, 1, 82], crew: ['rifle', 'heavy', 'rifle', 'drone', 'drone', 'eye', 'eye'] },
+  { at: [208, 49, -176], crew: ['rifle', 'duelist', 'rifle', 'drone', 'drone', 'eye', 'eye'] },
+  { at: [-246, 37, 5], crew: ['rifle', 'sniper', 'lancer', 'drone', 'drone', 'eye', 'eye'] },
+  { at: [129, 54, 215], crew: ['heavy', 'duelist', 'rifle', 'drone', 'drone', 'eye', 'eye'] },
+]
+const idle = { start() {}, stop() {}, update: () => null }
+
+export function missions({ scene, city, models, fight, boss, mech = idle, ward, audio, hud, store, end }) {
   const { boxes } = city
-  let chapter, step, clock, wait, queue, line, list, chase, race, ambush, hour, storm, bolt, said
+  let chapter,
+    step,
+    clock,
+    wait,
+    queue,
+    line,
+    list,
+    chase,
+    race,
+    ambush,
+    hour,
+    storm,
+    bolt,
+    said,
+    failed,
+    wave
   let last = null,
     gap = null,
     bar = null
@@ -100,14 +153,9 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     wait = 0
     list = []
     column.visible = false
-    const [title, brief] = [
-      ['Iron sunset', 'Break the three hunter teams'],
-      ['Stolen signal', 'Run down the courier drone'],
-      ['Blackout', 'Tear the cores out of three jammers'],
-      ['Warden', 'Bring down the gunship over Koi Court'],
-      ['New Meridian', 'The city is yours'],
-    ][n]
-    hud.card(n < 4 ? 'Contract ' + (n + 1) + ' of 4' : 'Free roam', title, brief)
+    column.material.uniforms.tint.value.setRGB(...(n === 4 ? [0.1, 1, 0.5] : [1, 0.12, 0.22]))
+    const [title, brief] = contracts[n] ?? ['New Meridian', 'The city is yours']
+    hud.card(n < FREE ? 'Contract ' + (n + 1) + ' of ' + FREE : 'Free roam', title, brief)
     audio.sound('chapter')
     const tell = kept ? () => {} : radio
     if (kept)
@@ -124,7 +172,14 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
             ? 'The suit is back up. The jammers you broke are still broken.'
             : 'The suit is back up. Three jammers, same as before.',
           3: 'The suit is back up, and WARDEN had time to patch itself. Keep moving across the beam.',
-          4: 'The suit is back up. They cleared out while you were down.',
+          4: kept.walk
+            ? 'The suit is back up. Wren is hiding halfway down the street. Go and get him moving again.'
+            : 'The suit is back up. Wren went to ground. He is waiting where you met.',
+          5: kept.squads.length
+            ? 'The suit is back up. The teams you beat are not coming back.'
+            : 'The suit is back up. When an eye stops moving, you start.',
+          6: 'The suit is back up. So is SOLDIER. Get in front of it and hit the core.',
+          7: 'The suit is back up. They cleared out while you were down.',
         }[n]
       )
     if (n === 0) {
@@ -160,19 +215,54 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
       tell('VOSS', 'I had hoped to recover the formula quietly. WARDEN, you are cleared over Koi Court.')
       tell('SABLE', 'It flies on four reactors. Wear one down, or hook on and rip it out by hand.')
     }
-    if (n === 4) {
+    if (n === 4 && ward) {
+      ward.place(kept?.walk ?? 0)
+      fight.protect(ward)
+      wave = waves.findIndex(([share]) => share > (kept?.walk ?? 0))
+      tell(
+        'SABLE',
+        'Someone inside Halcyon wants to talk. Doctor Elias Wren, research. He has the files on Voss.'
+      )
+      tell('SABLE', 'Bright green coat, you cannot miss him. Meet him, then walk him to the newsroom.')
+    }
+    if (n === 5) {
+      list = nests.map(({ at, crew }, i) => ({
+        at: new V(...at),
+        crew,
+        team: 10 + i,
+        woke: !!kept?.squads.includes(i),
+      }))
+      tell('SABLE', 'Wren is on the air. Halcyon answered with four teams, and something new: two eyes each.')
+      tell(
+        'SABLE',
+        'They see through walls and their lightning goes through walls. They must stop to charge. Move then.'
+      )
+      tell('SABLE', 'Hold Shift for the iron shield if you cannot get away in time.')
+    }
+    if (n === 6) {
+      tell('VOSS', 'Eyes, teams, a gunship. I have been far too subtle with you. Release SOLDIER.')
+      tell(
+        'SABLE',
+        'Something very heavy just dropped out of a transport. It is coming down right on top of you.'
+      )
+      tell(
+        'SABLE',
+        'There is a core in the middle of its chest. Your shield will not stop its missiles, so shoot them.'
+      )
+    }
+    if (n === FREE) {
       wait = 24
       for (const [i, o] of orbs.entries()) o.visible = !store.data.cores.includes(i)
       tell(
         'SABLE',
         store.data.done
           ? 'Quiet night. Well, quiet for here.'
-          : 'Voss is running. The city saw everything. Go stretch your arms.'
+          : 'Voss is done. The city saw everything. Go stretch your arms.'
       )
       tell('SABLE', 'There are time trials at the green rings, and loose iron cores all over town.')
     }
   }
-  function begin(n = 0, night = [0, 0.22, 0.45, 1, 0][n], kept = null) {
+  function begin(n = 0, night = hours[n], kept = null) {
     queue = []
     said = new Set()
     // Lines about progress that a retry keeps have been heard already.
@@ -181,11 +271,14 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     if (kept?.grip) said.add('half')
     line = null
     race = ambush = last = gap = bar = null
-    storm = n >= 3 && n < 4 ? 1 : 0
+    failed = null
+    storm = n === 3 ? 1 : 0
     bolt = 4
     hour = night
     mood.night.value = night
     boss.stop()
+    mech.stop()
+    ward?.hide()
     for (const o of [runner, ...masts, ...pulse, ...hoops, ...orbs]) o.visible = false
     fight.reset(n === 0, kept?.teams)
     open(n, kept)
@@ -204,6 +297,8 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
       grip: chapter === 1 && chase.grip >= 0.5 ? 0.5 : 0,
       jammers: chapter === 2 ? [0, 1, 2].filter((i) => list[i].e.hp <= 0) : [],
       court: chapter === 3 && step > 0,
+      walk: chapter === 4 && ward?.share >= 0.5 ? 0.5 : 0,
+      squads: chapter === 5 ? [0, 1, 2, 3].filter(beaten) : [],
     }
     begin(chapter, hour, kept)
     return kept
@@ -237,22 +332,70 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
       return step
         ? { value: 1 - (bar?.health ?? 0), note: bar?.note ?? 'WARDEN is down', goal: 'WARDEN down' }
         : { value: 0, note: 'WARDEN not reached', goal: 'WARDEN down' }
+    if (chapter === 4)
+      return {
+        value: ward?.share ?? 0,
+        note: 'Wren got ' + Math.round((ward?.share ?? 0) * 100) + '% of the way',
+        goal: 'Evidence delivered',
+      }
+    if (chapter === 5) {
+      const left = list.map((o) => {
+        const crew = fight.foes.filter((e) => e.team === o.team && e.hp > 0)
+        return o.woke ? sum(crew) / o.crew.length : 1
+      })
+      const down = [0, 1, 2, 3].filter(beaten).length
+      return {
+        value: 1 - left.reduce((n, k) => n + k, 0) / 4,
+        note: down + ' of 4 teams down',
+        goal: 'All eight eyes out',
+      }
+    }
+    if (chapter === 6)
+      return {
+        value: step ? 1 - (bar?.health ?? 0) : 0,
+        note: step ? 'SOLDIER at ' + Math.ceil((bar?.health ?? 0) * 100) + '% armour' : 'SOLDIER not met',
+        goal: 'SOLDIER down',
+      }
     return null
   }
   function squad(at, types, team = 7, area = undefined) {
     types.forEach((type, i) => {
       const a = (i / types.length) * Math.PI * 2 + 0.4,
-        r = type === 'drone' ? 8 : 4.4
-      fight.spawn(
-        type,
-        at.x + Math.cos(a) * r,
-        at.y - 1 + (type === 'drone' ? 7 : 0),
-        at.z + Math.sin(a) * r,
-        { team, i, area }
-      )
+        high = { drone: 7, eye: 13 }[type] ?? 0,
+        r = { drone: 8, eye: 15 }[type] ?? 4.4
+      fight.spawn(type, at.x + Math.cos(a) * r, at.y - 1 + high, at.z + Math.sin(a) * r, { team, i, area })
     })
   }
   const alive = (team) => fight.foes.filter((e) => e.team === team && e.hp > 0).length
+  const beaten = (i) => list[i].woke && !alive(list[i].team)
+  // A squad for the witness. It comes down on the street some way ahead of him, or
+  // now and then behind, and goes for him until Magna-Man gives it a reason not to.
+  function ambushWard(types, k) {
+    const back = k % 3 === 2
+    types.forEach((type, i) => {
+      const s = ward.s + (back ? -25 - 2.5 * i : 29 + 3 * i)
+      const q = ward.walk.at(s, (i % 2 ? -1 : 1) * (2.2 + ((i * 2.3) % 5)))
+      const flying = type === 'drone'
+      const e = fight.spawn(type, q.x, flying ? 8 + i : 0, q.z, {
+        team: 6,
+        i,
+        quarry: ward,
+        hold: flying ? undefined : ward.walk.hold,
+      })
+      // From under whatever spans the street there, so nobody lands on top of it.
+      const room = ray(boxes, e.home.clone().setY(1.5), UP, 40)?.dist ?? 40
+      if (!flying) e.point.y += Math.min(17 + 2.5 * i, room - 1)
+      else if (room > 24) e.point.y += 12
+      e.air = true
+      e.cool = 1.6 + 0.35 * i
+    })
+    audio.sound('alarm')
+  }
+  // Stragglers of a finished contract give up once he is well away from them.
+  function tidy(a, team) {
+    for (const e of [...fight.foes])
+      if (e.team === team && !e.down && e.point.distanceTo(a.p) > 65) fight.retire(e)
+  }
 
   // Red markers for hostiles, green for things worth reaching.
   function targets(a) {
@@ -271,7 +414,29 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
         for (const e of fight.foes)
           if (e.type === 'core' && e.hp > 0) marks.push({ p: e.point, tone: '#ff4358', near: true })
     }
-    if (chapter === 4) {
+    if (chapter === 4 && ward) {
+      const green = '#3dffb4'
+      if (step === 1) marks.push({ p: ward.goal.setY(3), tone: green, label: 'NEWSROOM' })
+      if (step < 2)
+        marks.push({
+          p: ward.p.clone().setY(3.1),
+          tone: green,
+          label: 'WREN',
+          near: step > 0,
+          health: ward.hp / ward.max,
+        })
+    }
+    if (chapter === 5) {
+      list.forEach((o, i) => {
+        if (!beaten(i)) marks.push({ p: o.at.clone().setY(o.at.y + 4), tone: '#ff4358' })
+      })
+      for (const e of fight.foes)
+        if (e.type === 'eye' && e.hp > 0 && e.point.distanceTo(a.p) < 95)
+          marks.push({ p: e.point, tone: '#a9b8ff', label: 'EYE', near: true, edge: false })
+    }
+    if (chapter === 6 && step === 1 && mech.core?.hp > 0)
+      marks.push({ p: mech.core.point, tone: '#ff4358', near: true })
+    if (chapter === FREE) {
       if (race) marks.push({ p: race.track.gates[race.n]?.p ?? a.p, tone: '#5dffc0' })
       else {
         for (const t of tracks) marks.push({ p: t.gates[0].p, tone: '#5dffc0', label: t.name, edge: false })
@@ -439,7 +604,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
   // Back to just before the first ring of the latest trial, always at the same
   // place and speed, so two attempts can be compared.
   function restart(a) {
-    if (chapter !== 4 || !last) return false
+    if (chapter !== FREE || !last) return false
     const { p, dir } = last.gates[0]
     race = gap = null
     show([], 0)
@@ -604,11 +769,32 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
           if (!wait) wait = clock
           // Long enough to watch it burn.
           if (clock > wait + 4.6) {
-            store.data.done = true
             storm = 0
-            hour = 0
+            hour = hours[4]
             pass(4)
-            store.save()
+          }
+        }
+      }
+    } else if (chapter === 4) escort(a, dt, t, style)
+    else if (chapter === 5) hunt(a)
+    else if (chapter === 6) {
+      tidy(a, 13)
+      if (!step) {
+        hud.objective('SOLDIER', 'It is on its way')
+        if (clock > 4.2) {
+          step = 1
+          mech.start(a)
+          audio.sound('alarm')
+        }
+      } else {
+        bar = mech.update(a, dt, t, threats)
+        hud.objective('SOLDIER', bar?.note ?? 'SOLDIER is down')
+        if (!bar && step === 2) {
+          if (!wait) wait = clock
+          if (clock > wait + 4.6) {
+            store.data.done = true
+            hour = 0
+            pass(FREE)
             end('won')
           }
         }
@@ -616,9 +802,99 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     } else roam(a, before, dt, t, style, keys)
     const mark = targets(a)[0]
     column.visible =
-      !!mark && chapter < 4 && chapter !== 1 && !(chapter === 3 && step) && mark.p.distanceTo(a.p) > 30
+      !!mark &&
+      chapter < FREE &&
+      chapter !== 1 &&
+      chapter !== 6 &&
+      !(chapter === 3 && step) &&
+      mark.p.distanceTo(a.p) > 30
     if (column.visible) column.position.copy(mark.p)
     return bar
+  }
+  function escort(a, dt, t, style) {
+    if (!ward) return
+    ward.update(dt, t)
+    const far = ward.p.distanceTo(a.p)
+    if (ward.hp <= 0) {
+      // Long enough to understand what happened.
+      wait += dt
+      if (wait > 1.5) failed = 'ward'
+      hud.objective('Smoking Gun', 'Wren is down')
+      return
+    }
+    if (!step) {
+      hud.objective('Smoking Gun', 'Meet Doctor Wren')
+      if (far < 14) {
+        step = 1
+        ward.walking = true
+        audio.sound('arrival')
+        queue = []
+        radio('WREN', 'You are real. Good. Everything Voss did is in this case. Please, stay close.')
+      }
+      return
+    }
+    if (step === 1) {
+      while (wave >= 0 && wave < waves.length && ward.share >= waves[wave][0]) {
+        ambushWard(waves[wave][1], wave)
+        const text = [
+          ['SABLE', 'They found him. Hunters coming down ahead of you, and they want him, not you.'],
+          ['WREN', 'More of them! I am a chemist, I am not built for this!'],
+          ['SABLE', 'Behind you this time. Hit them and they turn on you. That is what you want.'],
+          ['WREN', 'Voss signed every test himself. It is all in here. Every name.'],
+          ['SABLE', 'The newsroom can see you. Keep him on his feet.'],
+          ['SABLE', 'Last block, and they are sending everything. Do not leave him.'],
+        ][wave]
+        if (text) radio(...text)
+        wave++
+      }
+      if (ward.hp < ward.max * 0.45) once('weak', 'WREN', 'I am hit! I can still walk. Keep them off me!')
+      hud.objective('Smoking Gun', 'Protect Wren  ·  ' + Math.round(ward.walk.length - ward.s) + ' m to go')
+      bar = {
+        name: 'DR. ELIAS WREN',
+        health: ward.hp / ward.max,
+        note: far > 60 ? 'You are ' + Math.round(far) + ' m away from him' : 'Whistleblower',
+        friend: true,
+      }
+      if (ward.arrived) {
+        step = 2
+        wait = clock
+        ward.walking = false
+        style('Evidence delivered', 1500)
+        audio.sound('core')
+        fight.protect()
+        for (const e of fight.foes) e.quarry = null
+        queue = []
+        radio('WREN', 'I made it. Get me a camera and a very large glass of water.')
+      }
+      return
+    }
+    hud.objective('Smoking Gun', 'The evidence is delivered')
+    if (clock > wait + 5) {
+      hour = hours[5]
+      ward.hide()
+      pass(5)
+    }
+  }
+  function hunt(a) {
+    tidy(a, 6)
+    for (const o of list)
+      if (!o.woke && o.at.distanceTo(a.p) < 135) {
+        o.woke = true
+        squad(o.at, o.crew, o.team)
+      }
+    const down = [0, 1, 2, 3].filter(beaten).length
+    const eyes =
+      list.filter((o) => !o.woke).length * 2 + fight.foes.filter((e) => e.type === 'eye' && e.hp > 0).length
+    hud.objective('Eight Eyes', 'Teams  ' + down + ' / 4   ·   Eyes  ' + (8 - eyes) + ' / 8')
+    if (down === 1) once('one', 'SABLE', 'One team blind and gone. Three left.')
+    if (down === 3) once('three', 'SABLE', 'Last team. They will be watching for you, obviously.')
+    if (down === 4) {
+      if (!wait) wait = clock
+      if (clock > wait + 3.5) {
+        hour = hours[6]
+        pass(6)
+      }
+    }
   }
   function event(name, info) {
     if (name === 'wreck') step = 2
@@ -633,8 +909,20 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     }
     if (name === 'bossdown') {
       queue = []
-      radio('VOSS', 'No. No, that airframe cost more than your district.')
+      if (chapter === 6) radio('VOSS', 'That was the last one. You have no idea what you have cost me.')
+      else radio('VOSS', 'No. No, that airframe cost more than your district.')
     }
+    if (name === 'stage')
+      radio(
+        'SABLE',
+        info.left === 2
+          ? 'It felt that. It is moving. Expect more missiles at once from now on.'
+          : 'Its chest plate is gone. One more push.'
+      )
+    if (name === 'lightning')
+      once('arc', 'SABLE', 'That came straight through the building. Do not stand still.')
+    if (name === 'shatter')
+      once('shatter', 'SABLE', 'Shield is in pieces. Give the dust a few seconds to pull itself together.')
     if (name === 'deflect')
       once(
         'deflect',
@@ -655,6 +943,10 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     get gap() {
       return gap
     },
+    // Set when a contract is lost although the suit is still standing.
+    get failed() {
+      return failed
+    },
     event,
     targets,
     apply,
@@ -667,7 +959,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
       return storm
     },
     toggleHour() {
-      if (chapter !== 4) return false
+      if (chapter !== FREE) return false
       hour = hour > 0.5 ? 0 : 1
       return true
     },

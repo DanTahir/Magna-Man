@@ -4,11 +4,26 @@
 
 ![Magna-Man above New Meridian at sunset](docs/title.jpg)
 
-New Meridian, 2089. Halcyon Dynamics accuses Magna-Man of stealing the Magna Gene formula. The suit is his own: he made it out of iron dust, with his own powers. Break the squads Halcyon sends, run down the courier carrying the order, pull the city out of a blackout, and bring down the gunship waiting over Koi Court. Then the whole city is yours.
+New Meridian, 2089. Halcyon Dynamics accuses Magna-Man of stealing the Magna Gene formula. The suit is his own: he made it out of iron dust, with his own powers. Break the squads Halcyon sends, run down the courier carrying the order, pull the city out of a blackout, and bring down the gunship waiting over Koi Court. Then get a witness to the newsroom alive, and face what Halcyon sends next. After that the whole city is yours.
 
 Magna-Man shapes iron through touch. His wrist dispensers feed an unlimited supply of dust into a tether, a blade or a burst of rounds. A line only pulls once it has hold of something solid, so there is no swinging in open air. The suit cushions landings and hits, but some of the force always gets through.
 
 ![Swinging up the opening avenue at sunset](docs/swing.jpg)
+
+## New in 0.10
+
+- **An iron shield.** Hold Shift and a plate of packed dust grows over your free arm. It stops bullets, blades and lightning from everywhere but behind, also in the middle of a swing. It has its own bar, which refills when you lower it. You can't shoot or use the sword behind it, and once it shatters it needs a few seconds to pull itself together. Sprinting and diving moved from Shift to V.
+- **Smoking Gun.** Dr. Elias Wren, a Halcyon researcher in a bright green coat, wants to hand over the evidence against Voss. Meet him, then keep him alive on the two-minute walk to the newsroom. Mercenaries and drones drop in around him and go for him first. Hit them and they turn on you.
+- **Eight Eyes.** Four teams hold the city, each with two Watchers: large flying eyes whose lightning goes straight through buildings. An eye has to hang still while it charges, and that is your moment to move.
+- **SOLDIER.** A seven-metre war machine hunts you through the streets. It steps on cars, jumps over vans and trucks, and carries two twin guns and two missile launchers. Traffic stops for it. So should you, but only in front of it: the core in its chest is the one place that hurts it.
+
+![The iron shield in the middle of a swing](docs/shield.jpg)
+
+![Walking Dr. Wren to the newsroom](docs/witness.jpg)
+
+![A Watcher lets go of its lightning](docs/watcher.jpg)
+
+![SOLDIER in the street](docs/soldier.jpg)
 
 ## New in 0.9
 
@@ -93,14 +108,15 @@ New Meridian has been laid out again from the ground up.
 | E | Sword. Three cuts make a combo, and the moving blade returns bullets. |
 | C | Ground slam from the air |
 | Left mouse, held | Fire iron dust |
-| Shift | Sprint on the ground, dive in the air |
+| Shift, held | Iron shield, also on a line. No dust and no sword meanwhile. |
+| V | Sprint on the ground, dive in the air |
 | 1 / 2 / 3 | Choose a floor beside an express lift. F there opens the passage entrance. |
 | T | Switch between day and night in free roam |
 | R | Race the last time trial again |
 | Enter, Space or R | Retry after a defeat |
 | Escape or P | Pause, settings and chapter select |
 
-A standard gamepad works too: right trigger to swing, right bumper to fire, A to jump, B to dash, X for the sword, Y to zip, left trigger to sprint or dive, left bumper to slam, and View (Back) to race the last trial again.
+A standard gamepad works too: right trigger to swing, right bumper to fire, A to jump, B to dash, X for the sword, Y to zip, left trigger for the shield, a click of the left stick to sprint or dive, left bumper to slam, and View (Back) to race the last trial again.
 
 ## Opponents
 
@@ -112,7 +128,9 @@ A standard gamepad works too: right trigger to swing, right bumper to fire, A to
 | Duelist | His white sword stops some of your dust from the front. Close in: he can't parry a blade, and a cut as he strikes leaves him wide open. |
 | Sniper | A red line shows the aim. Move when it thickens. |
 | Wasp drone | Shoot it, or hook it. |
+| Watcher | Its lightning ignores walls. When the eye stops dead, move or raise the shield. It blows up like a drone. |
 | WARDEN | Four reactors keep it in the air. Wear each one down, or tear it out by hand. |
+| SOLDIER | Stay in front of it and hit the core in its chest. Shoot its slow missiles down early: they go off close to you, and no shield stops the blast. |
 
 ![Fighting on a skybridge](docs/combat.jpg)
 
@@ -138,7 +156,7 @@ The **Blender Version** opens by default. Choose **Sculta Version** at the botto
 
 ## Showroom
 
-Select **Showroom** on the title screen to inspect the six road vehicles, the cast, the KESTREL hovercar, the WASP drone and WARDEN. Drag to turn, scroll to zoom and use the arrow keys to change models. Paint swatches appear beside the road vehicles.
+Select **Showroom** on the title screen to inspect the six road vehicles, the cast, the KESTREL hovercar, the WASP drone, WARDEN, the Watcher and SOLDIER. Drag to turn, scroll to zoom and use the arrow keys to change models. Paint swatches appear beside the road vehicles.
 
 The game uses a mouse and keyboard or a gamepad, and needs WebGL 2. The playable district ends at the edge indicator. The skyline beyond it is scenery.
 

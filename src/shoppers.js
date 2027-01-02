@@ -290,7 +290,7 @@ function roomOutside({ x, z, angle }) {
   return Math.abs(across(street, over ? u : v, x, z)[0])
 }
 
-function pose(obj, p, t) {
+export function pose(obj, p, t) {
   obj.position.copy(p.position)
   obj.scale.setScalar(p.height)
   obj.rotation.y = p.yaw

@@ -241,18 +241,22 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
     for (const who of people) {
       const dx = who.x - car.x,
         dz = who.z - car.z
-      if (dx * dx + dz * dz > (far + 3) ** 2 || dx * car.tx + dz * car.tz < -1) continue
-      for (let k = 0; k < far; k += 0.9) {
+      // A machine that stands on a car, or has a foot on its boot, pins it down.
+      const { heavy } = who
+      if (dx * dx + dz * dz > (far + 3) ** 2 || dx * car.tx + dz * car.tz < (heavy ? -half - who.r : -1))
+        continue
+      for (let k = heavy ? -half : 0; k < far; k += 0.9) {
         car.ring.at(car.s + k, at)
         // Somebody on the bonnet, the roof or a deck overhead is not in the way.
-        if (who.feet > at.y + (k < half ? boxes[0][3] - 0.13 : tall) || who.head < at.y + 0.1) continue
+        if (!heavy && (who.feet > at.y + (k < half ? boxes[0][3] - 0.13 : tall) || who.head < at.y + 0.1))
+          continue
         const px = who.x - at.x,
           pz = who.z - at.z
         const along = px * at.tx + pz * at.tz
         if (Math.abs(along) > 0.9 || Math.abs(px * at.tz - pz * at.tx) > width / 2 + who.r + 0.1) continue
         const gap = k + along - half - who.r
         // Already beside or under the doors: driving on would not hit anyone.
-        if (gap < -1.3) break
+        if (gap < -1.3 && !heavy) break
         // Only somebody who is really there stops a car dead.
         best = Math.min(best, who.soon ? Math.max(0.5, gap) : gap)
         break
@@ -385,8 +389,8 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
   // `eye` is where somebody could be looking. `people` are [position, velocity].
   function step(dt, eye, people = []) {
     const list = []
-    for (const { p, v, r = 0.42 } of people) {
-      const one = { x: p.x, z: p.z, feet: p.y - 1, head: p.y + 1, r }
+    for (const { p, v, r = 0.42, heavy = false } of people) {
+      const one = { x: p.x, z: p.z, feet: p.y - 1, head: p.y + 1, r, heavy }
       list.push(one)
       // Watch where somebody on foot is heading, not only where they are.
       if (v && Math.hypot(v.x, v.z) > 1.5 && Math.hypot(v.x, v.z) < 15)
@@ -394,6 +398,7 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
           list.push({
             ...one,
             soon: true,
+            heavy: false,
             x: p.x + v.x * t,
             z: p.z + v.z * t,
             feet: one.feet + Math.min(0, v.y * t),

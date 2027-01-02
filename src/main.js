@@ -13,9 +13,10 @@ import { streets } from './street.js'
 import { ironHalo } from './effects.js'
 import { soundtrack } from './sound.js'
 import { display } from './hud.js'
-import { progress as saves } from './missions.js'
+import { FREE, contracts, opening, progress as saves } from './missions.js'
 import { preferences, settingsPanel, gamepad } from './controls.js'
 import { game } from './play.js'
+
 import { clamp } from './motion.js'
 import { mood } from './mood.js'
 
@@ -84,7 +85,8 @@ async function boot() {
     ['Dash, dodge', 'Q'],
     ['Sword combo, parry', 'E'],
     ['Fire iron dust', 'Left mouse'],
-    ['Sprint, dive in the air', 'Shift'],
+    ['Iron shield, hold', 'Shift'],
+    ['Sprint, dive in the air', 'V'],
     ['Ground slam', 'C'],
     ['Day or night, free roam', 'T'],
     ['Race the last trial again', 'R'],
@@ -101,9 +103,9 @@ async function boot() {
   const options = settingsPanel(settings, () => audio.levels())
   const chapters = document.createElement('div')
   chapters.id = 'chapters'
-  ;['Iron sunset', 'Stolen signal', 'Blackout', 'Warden', 'Free roam'].forEach((name, i) => {
+  ;[...contracts.map(([name]) => name), 'Free roam'].forEach((name, i) => {
     const b = document.createElement('button')
-    b.textContent = (i < 4 ? i + 1 + '  ' : '') + name
+    b.textContent = (i < FREE ? i + 1 + '  ' : '') + name
     b.onclick = () => start(i)
     chapters.append(b)
   })
@@ -224,7 +226,8 @@ async function boot() {
     console.warn(e)
   }
   titleScene()
-  $('startText').textContent = store.data.done ? 'Free roam' : 'Start game'
+  $('startText').textContent =
+    { 0: 'Start game', [FREE]: 'Free roam' }[opening(store.data)] ?? 'New contracts'
   $('showroom').disabled = $('controls').disabled = $('audio').disabled = false
   $('start').disabled = false
   function clear() {
@@ -234,6 +237,7 @@ async function boot() {
       z: 0,
       jump: false,
       dive: false,
+      shield: false,
       fire: false,
       swing: false,
       blade: false,
@@ -291,24 +295,29 @@ async function boot() {
       'Let go of a swing on the way up for a perfect release. Hold a direction and tap Q as a shot arrives to slip it. A gamepad works too.'
     const labels = {
       lost: [
-        'Suit offline',
+        play.outcome?.failed ? 'Witness lost' : 'Suit offline',
         [
           'Retry keeps every squad you have beaten down. Every takedown restores the suit.',
           'Retry keeps half of its shielding down, once you have got that far. Every takedown restores the suit.',
           'Retry keeps every jammer you have broken. Every takedown restores the suit.',
           'WARDEN gets repaired, but you never have to cross the city to it twice. A dash slips the beam.',
+          play.outcome?.failed
+            ? 'Doctor Wren did not make it. Hunters who get hit turn on you, so hit them early and often.'
+            : 'Retry starts halfway once Wren has got that far. Hunters who get hit turn on you instead of him.',
+          'Retry keeps every team you have beaten down. An eye stops dead before it fires. Move then, or raise the shield.',
+          'Its core is only open from the front. Shoot the missiles down, because their blast goes through your shield.',
           'Every iron core and medal is safe. Retry puts you back on the last quiet spot you stood on.',
         ][play.chapter],
         'Retry',
       ],
       won: [
         'City secured',
-        'WARDEN is scrap in Koi Court and Halcyon is on every front page. Style score ' +
+        'SOLDIER is scrap, Doctor Wren is on every screen, and Halcyon is finished. Style score ' +
           play.score.toLocaleString('en-US') +
           '. New Meridian is open: time trials, 40 iron cores, and whoever is foolish enough to come back.',
         'Free roam',
       ],
-      controls: ['Controls', 'New Meridian, 2089. Four contracts, then the whole city.', 'Back'],
+      controls: ['Controls', 'New Meridian, 2089. Seven contracts, then the whole city.', 'Back'],
       pause: ['Paused', 'Best style score ' + store.data.best.toLocaleString('en-US') + '.', 'Resume'],
     }[mode]
     $('panelTitle').textContent = labels[0]
@@ -356,7 +365,7 @@ async function boot() {
     $('gallery').hidden = false
     exhibit.open()
   }
-  $('start').onclick = () => start(store.data.done ? 4 : 0)
+  $('start').onclick = () => start(opening(store.data))
   $('title').onclick = menuScreen
   $('controls').onclick = () => panel('controls')
   $('resume').onclick = resume
@@ -369,7 +378,8 @@ async function boot() {
     const on = (...codes) => Number(codes.some((code) => pressed.has(code)))
     k.x = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft')
     k.z = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown')
-    k.dive = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
+    k.shield = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
+    k.dive = pressed.has('KeyV')
     k.blade = pressed.has('KeyE')
   }
   document.addEventListener('keydown', (e) => {
@@ -499,7 +509,7 @@ async function boot() {
   }
   if (location.hash === '#bench') {
     locked = true
-    start(4)
+    start(FREE)
     import('./bench.js').then(({ bench }) =>
       bench({
         renderer,

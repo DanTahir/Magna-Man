@@ -2,6 +2,9 @@ import { Vector3 as V, MathUtils } from 'three'
 import { groundAt } from './canal.js'
 import { EDGE } from './plan.js'
 
+// What the iron shield can take before it shatters.
+export const PLATE = 60
+
 export const clamp = MathUtils.clamp
 export const forward = (yaw) => new V(Math.sin(yaw), 0, -Math.cos(yaw))
 export const right = (yaw) => new V(Math.cos(yaw), 0, Math.sin(yaw))
@@ -524,6 +527,9 @@ export function newPlayer() {
     peak: 0,
     wade: false,
     regen: 6,
+    // The iron shield: what is left of it, and whether it is up.
+    plate: PLATE,
+    guard: false,
     spare: 1,
   }
 }

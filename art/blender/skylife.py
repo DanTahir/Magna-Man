@@ -59,6 +59,7 @@ mint = mat('Mint', '4dffd0', 3.6)
 screen = mat('Screen', '7fe9ff', 1.6)
 porcelain = mat('Porcelain', 'e9edf2', rough=.24, metal=.05)
 edge = mat('Edge', 'f2f8ff', 3.4, rough=.2)
+volt = mat('Volt', '8c9dff', 6)
 
 
 class Part:
@@ -673,6 +674,185 @@ def warden():
         c.done()
 
 
+def watcher():
+    """The flying eye. The iris is its own part, so it can turn and open as it charges."""
+    root = group('Eye')
+    g = Part('EyeBody', root)
+    g.orb((0, 0, 0), 1.0, porcelain, 36, 22)
+    for z, R in ((.1, .995), (.42, .908)):
+        g.ring((0, 0, z), R, .026, carbon, 'z', 48, 6)
+    # A dark socket, sunk into the white, and the housing behind it.
+    g.loft([(-1.0, 0, 0, .60, .60), (-.90, 0, 0, .70, .70), (-.66, 0, 0, .78, .78)], carbon, 36)
+    g.ring((0, 0, -.90), .67, .06, steel, 'z', 44, 8)
+    g.loft([(.50, 0, 0, .90, .90), (.78, 0, 0, .84, .84), (1.10, 0, 0, .56, .56), (1.34, 0, 0, .40, .40)], gun, 28)
+    for z in (.86, .98, 1.10):
+        g.ring((0, 0, z), .84 - (z - .78) * .8, .035, steel, 'z', 36, 6)
+    # Lids: plates over and under the white, with a gap for the socket.
+    for s in (-1, 1):
+        # From above the socket, over the crown and down the back.
+        rows = []
+        for i in range(8):
+            b = .62 + i * .19
+            rows.append([(1.07 * sin(a) * sin(b), s * 1.07 * cos(a) * sin(b), -1.07 * cos(b)) for a in [-.95 + 1.9 * k / 14 for k in range(15)]])
+        inner = [[V(p) * .955 for p in row] for row in rows]
+        g.grid(rows, crimson if s > 0 else gun, wrap=False)
+        g.grid(inner, carbon, wrap=False)
+        for a, b in ((rows[0], inner[0]), (rows[-1], inner[-1]), ([r[0] for r in rows], [r[0] for r in inner]), ([r[-1] for r in rows], [r[-1] for r in inner])):
+            g.grid([a, b], steel, wrap=False)
+    # Severed-nerve cables trail behind, in jointed sections.
+    for i in range(6):
+        a = i / 6 * tau + .3
+        last = V((cos(a) * .22, sin(a) * .22, 1.3))
+        for k in range(1, 8):
+            t = k / 7
+            p = V((cos(a + t * .9) * (.22 + .22 * t), sin(a + t * .9) * (.22 + .2 * t) - .62 * t * t, 1.3 + (1.15 + .22 * (i % 3)) * t))
+            g.tube(last, p, .062 * (1 - .55 * t), carbon if k % 2 else gun, .054 * (1 - .55 * t), n=8)
+            last = p
+        g.orb(last, .05, volt, 8, 6)
+    # Three emitters reach past the lens. The lightning gathers between them.
+    for i in range(3):
+        a = pi / 2 + i / 3 * tau
+        d = V((cos(a), sin(a), 0))
+        g.tube(d * .96 + V((0, 0, -.30)), d * 1.16 + V((0, 0, -.78)), .10, gun, .085, n=10)
+        g.tube(d * 1.16 + V((0, 0, -.78)), d * .74 + V((0, 0, -1.62)), .075, steel, .028, n=10)
+        g.orb(d * 1.16 + V((0, 0, -.78)), .13, carbon, 12, 8)
+        g.orb(d * .72 + V((0, 0, -1.66)), .068, volt, 10, 8)
+    side = Part('tmp')
+    side.tube((.90, -.02, .18), (1.20, -.02, .18), .15, gun, .12, n=12)
+    side.ring((1.38, -.02, .18), .27, .07, carbon, 'y', 28, 8, 1.9)
+    side.tube((1.38, -.16, .18), (1.38, -.10, .18), .20, jet, n=18)
+    side.fin([((1.30, .08, .02), (1.30, .08, .62)), ((1.62, .42, .50), (1.62, .42, 1.05))], (1, -.6, 0), .03, crimson)
+    side.mirror()
+    merge(g, side)
+    g.done()
+    p = Part('EyeIris', root, (0, 0, -.93))
+    p.ring((0, 0, -.02), .50, .055, volt, 'z', 44, 8)
+    for i in range(14):
+        a = i / 14 * tau
+        d = V((cos(a), sin(a), 0))
+        p.box(d * .36 + V((0, 0, .0)), (.22, .055, .07), steel, .2, {'z': a + .5})
+    p.orb((0, 0, .06), (.30, .30, .20), glass, 24, 12)
+    p.ring((0, 0, -.10), .17, .022, volt, 'z', 28, 6)
+    p.orb((0, 0, -.10), (.075, .075, .05), edge, 12, 8)
+    p.done()
+
+
+def soldier():
+    """SOLDIER, a seven metre walker. Legs, guns, launchers and core are separate parts.
+
+    Thigh and shin hang down from their joints and are 1.75 m long each, which
+    src/mech.js relies on. The torso turns on the waist, the guns on the shoulders.
+    """
+    root = group('Soldier')
+    hips = Part('SoldierHips', root, (0, 3.35, 0))
+    hips.box((0, 0, 0), (1.35, .62, 1.15), carbon, .2)
+    hips.box((0, .02, -.52), (.78, .74, .34), olive, .2)
+    hips.box((0, -.02, .56), (.9, .6, .3), olive, .2)
+    hips.tube((-.98, -.05, 0), (.98, -.05, 0), .30, steel, n=20)
+    hips.tube((0, .2, 0), (0, .5, 0), .52, gun, n=24)
+    hips = hips.done()
+    for s, l in ((-1, 'L'), (1, 'R')):
+        thigh = Part('SoldierThigh' + l, hips, (s * .92, -.05, 0))
+        thigh.tube((-.27, 0, 0), (.27, 0, 0), .40, gun, n=22)
+        thigh.loft([(.12, s * .04, 0, .27, .34, .6), (-.45, s * .05, .03, .34, .44, .6), (-1.2, s * .03, .02, .27, .33, .6), (-1.6, 0, 0, .20, .25, .6)][::-1], carbon, 18, axis='y')
+        thigh.box((s * .10, -.66, -.38), (.56, .98, .20), olive, .22, {'x': .06})
+        thigh.box((s * .36, -.66, 0), (.14, .92, .58), olive, .2)
+        thigh.box((s * .44, -.62, 0), (.04, .5, .10), sodium, .2)
+        for x in (-.15, .15):
+            thigh.tube((x, -.35, .38), (x, -1.45, .24), .055, steel, n=10)
+        thigh = thigh.done()
+        shin = Part('SoldierShin' + l, thigh, (0, -1.75, 0))
+        shin.tube((-.33, 0, 0), (.33, 0, 0), .29, steel, n=20)
+        shin.box((0, .05, -.30), (.52, .56, .24), olive, .24)
+        shin.loft([(-.1, 0, 0, .20, .25, .6), (-.6, 0, -.04, .29, .36, .6), (-1.3, 0, 0, .21, .26, .6), (-1.66, 0, 0, .17, .19, .7)][::-1], carbon, 18, axis='y')
+        shin.box((0, -.82, -.30), (.54, 1.08, .20), olive, .22, {'x': -.05})
+        shin.box((0, -.42, -.415), (.30, .07, .04), crimson, .2)
+        shin.box((0, -.72, .30), (.34, .74, .18), gun, .2)
+        for x in (-.2, .2):
+            shin.tube((x, -.36, .30), (x * .8, -1.6, .26), .05, steel, n=10)
+        shin = shin.done()
+        foot = Part('SoldierFoot' + l, shin, (0, -1.75, 0))
+        foot.tube((-.28, 0, 0), (.28, 0, 0), .20, steel, n=18)
+        foot.box((0, -.10, .02), (.52, .30, .70), carbon, .22)
+        foot.box((0, -.30, -.05), (.84, .16, 1.15), gun, .22)
+        for x in (-.27, .27):
+            foot.box((x, -.27, -.78), (.34, .22, .62), olive, .24, {'y': -x * .35})
+            foot.box((x * 1.1, -.31, -1.08), (.26, .13, .16), steel, .24)
+        foot.box((0, -.27, .68), (.44, .22, .46), olive, .24)
+        foot.done()
+    torso = Part('SoldierTorso', root, (0, 3.85, 0))
+    torso.tube((0, -.12, 0), (0, .16, 0), .62, steel, n=28)
+    torso.loft([(.05, 0, 0, .78, .66, .55), (.5, 0, .05, 1.14, .96, .5), (1.25, 0, .1, 1.52, 1.16, .5), (2.05, 0, .02, 1.50, 1.14, .5), (2.5, 0, -.05, .98, .84, .55)], gun, 28, axis='y')
+    # Chest plates leave the core open between them.
+    side = Part('tmp')
+    side.box((.98, 1.42, -1.17), (.80, 1.34, .26), olive, .2, {'y': -.20})
+    side.box((.98, 1.90, -1.325), (.52, .09, .05), sodium, .2, {'y': -.20})
+    side.box((.80, .48, -.98), (.66, .48, .24), olive, .2, {'y': -.24, 'x': -.3})
+    side.box((1.48, 1.2, .05), (.20, 1.35, 1.7), olive, .2)
+    side.box((.62, 1.35, 1.20), (.78, 1.3, .46), carbon, .2)
+    side.tube((.62, 1.95, 1.34), (.62, 2.62, 1.52), .17, steel, .20, n=16)
+    side.tube((.62, 2.62, 1.52), (.62, 2.64, 1.525), .15, sodium, n=16)
+    for i in range(4):
+        side.box((.62, .9 + i * .25, 1.45), (.62, .08, .08), steel, .2)
+    side.tube((1.35, 1.72, -.05), (2.02, 1.72, -.05), .36, steel, n=20)
+    side.box((1.28, 2.42, .2), (.62, .34, .9), carbon, .2)
+    side.mirror()
+    merge(torso, side)
+    torso.box((0, 2.06, -1.18), (1.02, .38, .36), olive, .2)
+    torso.box((0, .58, -1.06), (.74, .40, .34), olive, .2)
+    torso.orb((0, 1.28, -1.02), (.62, .62, .24), carbon, 28, 12)
+    torso.ring((0, 1.28, -1.24), .58, .085, steel, 'z', 40, 8)
+    for i in range(8):
+        a = i / 8 * tau + tau / 16
+        torso.box((cos(a) * .60, 1.28 + sin(a) * .60, -1.27), (.17, .12, .16), crimson if i % 2 else gun, .2, {'z': a})
+    # A low head between the launchers with one wide visor.
+    torso.loft([(-1.02, 0, 2.66, .30, .13, .6), (-.72, 0, 2.70, .44, .24, .6), (.0, 0, 2.70, .42, .26, .6), (.34, 0, 2.66, .28, .18, .6)], olive, 20)
+    torso.box((0, 2.72, -.965), (.56, .10, .12), eye, .2)
+    torso.tube((.34, 2.85, .1), (.42, 3.62, .28), .018, steel, .008, n=6)
+    torso = torso.done()
+    c = Part('SoldierCore', torso, (0, 1.28, -1.30))
+    c.orb((0, 0, 0), (.40, .40, .30), core, 24, 14)
+    for ax in 'xy':
+        c.ring((0, 0, 0), .44, .035, steel, ax, 30, 6)
+    c.done()
+    for s, l in ((-1, 'L'), (1, 'R')):
+        gunner = Part('SoldierGun' + l, torso, (s * 2.18, 1.72, -.05))
+        gunner.orb((0, 0, 0), (.52, .50, .52), carbon, 22, 12)
+        gunner.box((s * .12, .36, .02), (.82, .30, 1.02), olive, .24, {'z': -s * .16})
+        gunner.box((s * .03, -.28, -.62), (.60, .64, 1.34), carbon, .2)
+        gunner.box((s * .37, -.26, -.62), (.10, .50, 1.14), olive, .2)
+        gunner.box((s * .43, -.10, -.62), (.03, .08, .8), sodium, .2)
+        gunner.box((s * .03, -.68, -.34), (.40, .30, .56), steel, .2)
+        for x in (-.15, .15):
+            gunner.tube((s * .03 + x, -.28, -1.2), (s * .03 + x, -.28, -2.62), .095, steel, n=14)
+            gunner.tube((s * .03 + x, -.28, -2.56), (s * .03 + x, -.28, -2.88), .15, gun, n=14)
+            gunner.tube((s * .03 + x, -.28, -2.86), (s * .03 + x, -.28, -2.885), .10, carbon, n=14)
+        for z in (-1.5, -1.95, -2.4):
+            gunner.box((s * .03, -.28, z), (.48, .12, .10), gun, .2)
+        gunner.done()
+        pod = Part('SoldierPod' + l, torso, (s * 1.34, 2.94, .18))
+        pod.box((0, .06, -.02), (1.06, .84, 1.62), olive, .12)
+        pod.box((0, .06, -.80), (.96, .74, .12), carbon, .12)
+        pod.box((0, .06, .84), (.80, .60, .14), gun, .2)
+        pod.box((s * .55, .06, 0), (.05, .12, 1.2), crimson, .2)
+        for x in (-.25, .25):
+            for y in (-.13, .25):
+                pod.ring((x, y, -.865), .145, .03, steel, 'z', 22, 6)
+                pod.tube((x, y, -.84), (x, y, -.875), .11, carbon, n=16)
+                pod.orb((x, y, -.86), (.085, .085, .10), crimson, 12, 8)
+        pod.done()
+    # Nose to -Z, origin in the middle.
+    m = single('Missile')
+    m.loft([(-.62, 0, 0, .015, .015), (-.50, 0, 0, .085, .085), (-.34, 0, 0, .13, .13), (.46, 0, 0, .13, .13), (.56, 0, 0, .09, .09)], lambda r, k: crimson if r < 2 else porcelain, 16)
+    m.ring((0, 0, -.20), .132, .014, carbon, 'z', 20, 5)
+    for i in range(4):
+        a = i / 4 * tau + pi / 4
+        d = V((cos(a), sin(a), 0))
+        m.fin([(d * .11 + V((0, 0, .16)), d * .11 + V((0, 0, .54))), (d * .34 + V((0, 0, .44)), d * .34 + V((0, 0, .60)))], d.cross(V((0, 0, 1))), .012, gun)
+    m.tube((0, 0, .55), (0, 0, .60), .085, sodium, .06, n=14)
+    m.done()
+
+
 # --- Activity props ----------------------------------------------------------
 def props():
     g = single('DustCore')
@@ -708,7 +888,7 @@ def props():
     g.done()
 
 
-for make in (spinner, hauler, airship, barge, roofs, koi, whale, drone, shield, armour, duelist, warden, props):
+for make in (spinner, hauler, airship, barge, roofs, koi, whale, drone, shield, armour, duelist, warden, props, watcher, soldier):
     make()
 bpy.context.view_layer.update()
 out = Path(ROOT) / 'public/models/skylife.glb'

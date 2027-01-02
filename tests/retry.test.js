@@ -4,7 +4,7 @@ import { Group, Vector3 } from 'three'
 import { combat } from '../src/fight.js'
 import { newPlayer } from '../src/motion.js'
 import { layout } from '../src/city.js'
-import { missions } from '../src/missions.js'
+import { FREE, missions, opening } from '../src/missions.js'
 import { recorder, playback, RATE } from '../src/ghost.js'
 
 const city = layout()
@@ -99,13 +99,13 @@ test('a retry of the last contract goes back to the court, not across the city',
   step(2)
   assert.ok(Math.abs(quests.standing().value - 0.6) < 1e-9)
   assert.equal(quests.again().court, true)
-  quests.begin(4)
+  quests.begin(FREE)
   assert.equal(quests.standing(), null)
 })
 
 test('a trial records a ghost, races it, and restarts at the first ring', () => {
   const { quests, a, step, cards } = campaign()
-  quests.begin(4)
+  quests.begin(FREE)
   assert.equal(quests.restart(a), false)
   const { gates, name } = quests.tracks[0]
   const fly = (speed, until = gates.length) => {

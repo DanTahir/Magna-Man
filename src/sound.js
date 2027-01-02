@@ -328,6 +328,76 @@ export function soundtrack(settings) {
         })
       hiss(o, { from: 2600 * vary(0.2), to: 1200, time: 0.07, gain: 0.13 })
     },
+    // The iron shield: grains rushing together, a dull ring, and everything letting go.
+    raise(o) {
+      hiss(o, { from: 1500, to: 5200, time: 0.2, gain: 0.3, q: 1.6, attack: 0.05 })
+      tone(o, { type: 'triangle', from: 210, to: 330, time: 0.24, gain: 0.12, ring: 1.1, attack: 0.02 })
+    },
+    block(o) {
+      const v = vary(0.12)
+      tone(o, { type: 'triangle', from: 430 * v, to: 395 * v, time: 0.34, gain: 0.24, ring: 1.9 })
+      hiss(o, { type: 'lowpass', from: 3400, to: 420, time: 0.11, gain: 0.36 })
+      tone(o, { from: 150, to: 58, time: 0.11, gain: 0.3 })
+    },
+    shatter(o) {
+      hiss(o, { type: 'highpass', from: 2200, to: 5200, time: 0.55, gain: 0.34 })
+      hiss(o, { type: 'lowpass', from: 2600, to: 140, time: 0.4, gain: 0.5 })
+      for (let i = 0; i < 6; i++)
+        tone(o, {
+          type: 'triangle',
+          from: 700 + Math.random() * 1900,
+          time: 0.18,
+          gain: 0.05,
+          ring: 2.1,
+          delay: i * 0.045,
+        })
+    },
+    // An eye gathers its charge for a second and a third, then lets it go.
+    volt(o) {
+      tone(o, { type: 'sawtooth', from: 74, to: 560, time: 1.35, gain: 0.11, attack: 0.25 })
+      tone(o, { type: 'square', from: 148, to: 1130, time: 1.35, gain: 0.03, attack: 0.5 })
+      for (let i = 0; i < 9; i++)
+        hiss(o, { type: 'highpass', from: 3600, time: 0.035, gain: 0.07 + i * 0.016, delay: 0.1 + i * 0.13 })
+    },
+    arc(o) {
+      hiss(o, { type: 'highpass', from: 1400, time: 0.09, gain: 0.7 })
+      hiss(o, { from: 6400, to: 700, time: 0.4, gain: 0.5, q: 0.8 })
+      tone(o, { type: 'sawtooth', from: 980 * vary(), to: 44, time: 0.22, gain: 0.3 })
+      hiss(o, { type: 'lowpass', from: 1700, to: 60, time: 1.1, gain: 0.7, buffer: brown, delay: 0.04 })
+    },
+    // SOLDIER: a step on the road, a step on a roof, a landing, its jets and its aim.
+    tread(o) {
+      tone(o, { from: 74 * vary(), to: 25, time: 0.34, gain: 0.8 })
+      hiss(o, { type: 'lowpass', from: 900, to: 80, time: 0.26, gain: 0.5 })
+      tone(o, {
+        type: 'triangle',
+        from: 188 * vary(),
+        to: 150,
+        time: 0.2,
+        gain: 0.05,
+        ring: 1.6,
+        delay: 0.05,
+      })
+    },
+    crunch(o) {
+      tone(o, { from: 92, to: 30, time: 0.3, gain: 0.7 })
+      for (let i = 0; i < 5; i++)
+        hiss(o, { from: 900 + Math.random() * 2400, to: 500, time: 0.08, gain: 0.32, q: 3, delay: i * 0.035 })
+      tone(o, { type: 'triangle', from: 340, to: 210, time: 0.35, gain: 0.12, ring: 2.3 })
+    },
+    stomp(o) {
+      tone(o, { from: 96, to: 18, time: 1.1, gain: 1 })
+      hiss(o, { type: 'lowpass', from: 2600, to: 60, time: 1, gain: 1, buffer: brown })
+      hiss(o, { type: 'lowpass', from: 4200, to: 300, time: 0.2, gain: 0.5 })
+    },
+    thrust(o) {
+      hiss(o, { from: 380, to: 1500, time: 1, gain: 0.5, q: 0.6, attack: 0.04 })
+      hiss(o, { type: 'lowpass', from: 1400, to: 200, time: 0.8, gain: 0.5, buffer: brown })
+    },
+    lock: (o) =>
+      [0, 0.16, 0.32, 0.48, 0.6, 0.7, 0.8].forEach((d) =>
+        tone(o, { type: 'square', from: 1244, time: 0.06, gain: 0.07, delay: d })
+      ),
     // Dust turned aside by a ceramic edge.
     glance(o) {
       const v = vary(0.1)
@@ -414,6 +484,12 @@ export function soundtrack(settings) {
     'core',
     'fire',
     'missile',
+    'block',
+    'shatter',
+    'arc',
+    'tread',
+    'crunch',
+    'stomp',
   ])
   function sound(key, gain = 1, pan = 0, step = 0) {
     if (!ctx || !active || gain < 0.02 || !recipes[key]) return

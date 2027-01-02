@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { forward, clamp } from './motion.js'
 import { aimed, climb, gunplay, lunge, swordplay, wield } from './limbs.js'
+import { present } from './shield.js'
 
 const V = T.Vector3
 const identity = new T.Quaternion()
@@ -259,6 +260,7 @@ export function poseHero(hero, a, keys, t, dt) {
     } else if (aim.way && aim.way.dot(way) > 0.97) way.copy(aim.way)
     aimed(hero, aim, way)
   }
+  present(hero, a, keys, dt)
   if (move) wield(hero, move, heading + clamp(yawDelta, -1, 1) + move.turn)
   if (a.ground && !a.wall && j.footL && j.footR) {
     // Lower the pelvis as the knees flex. Measure the nearer boot sole after

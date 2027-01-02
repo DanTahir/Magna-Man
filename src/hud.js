@@ -1,5 +1,5 @@
 import { Vector3 as V } from 'three'
-import { clamp } from './motion.js'
+import { PLATE, clamp } from './motion.js'
 
 const $ = (id) => document.getElementById(id)
 const TAU = Math.PI * 2
@@ -29,8 +29,14 @@ export function display() {
   // The markup is shared with the Sculta edition, so additions happen here.
   $('mission').insertAdjacentHTML('beforebegin', '<span id="chapter"></span><br>')
   $('tips').innerHTML =
-    'Hold <kbd>RMB</kbd> to swing, let go on the way up &nbsp; · &nbsp; <kbd>W</kbd> <kbd>S</kbd> line shorter, longer &nbsp; · &nbsp; <kbd>F</kbd> zip to a ledge &nbsp; · &nbsp; <kbd>Q</kbd> dash &nbsp; · &nbsp; <kbd>E</kbd> sword'
+    'Hold <kbd>RMB</kbd> to swing &nbsp; · &nbsp; <kbd>W</kbd> <kbd>S</kbd> line &nbsp; · &nbsp; <kbd>F</kbd> zip &nbsp; · &nbsp; <kbd>Q</kbd> dash &nbsp; · &nbsp; <kbd>E</kbd> sword &nbsp; · &nbsp; <kbd>Shift</kbd> shield'
   const tip = $('tips').innerHTML
+  // The iron shield has a bar of its own, right under the one for the suit.
+  $('bar').parentElement.insertAdjacentHTML(
+    'afterend',
+    '<div id="plate"><span>SHIELD</span><div><i></i></div></div>'
+  )
+  const plate = $('plate')
   const wounds = []
   const last = {}
   let cardTime = 0,
@@ -40,7 +46,7 @@ export function display() {
     if (last[el.id] !== value) el.textContent = last[el.id] = value
   }
 
-  function mark(camera, p, w, h, { tone, size = 7, label, edge = true, near = false }) {
+  function mark(camera, p, w, h, { tone, size = 7, label, edge = true, near = false, health }) {
     const q = p.clone().project(camera)
     if (q.z > 1) {
       q.x *= -1
@@ -78,6 +84,12 @@ export function display() {
       ctx.fillRect(slide - wide, 13, wide * 2, 19)
       ctx.fillStyle = '#fafaff'
       ctx.fillText(label, slide, 27)
+    }
+    if (health !== undefined && !off) {
+      ctx.fillStyle = '#0a0b1cc4'
+      ctx.fillRect(-32, -22, 64, 6)
+      ctx.fillStyle = tone
+      ctx.fillRect(-32, -22, 64 * clamp(health, 0, 1), 6)
     }
     ctx.restore()
     return off ? null : [x, y]
@@ -171,16 +183,23 @@ export function display() {
           size: 9,
           label: (m.label ? m.label + '  ' : '') + Math.round(d) + ' m',
           near: m.near,
+          health: m.health,
           edge: m.edge ?? true,
         })
     }
     for (const e of result.foes) {
-      if (e.hp <= 0 || e.type === 'core' || e.point.distanceTo(a.p) > 46) continue
-      const p = mark(camera, e.point.clone().add(new V(0, 1.45 * (e.rules.scale ?? 1), 0)), w, h, {
-        tone: e.flash ? '#ffffff' : '#ff4e54',
-        size: 4,
-        edge: false,
-      })
+      if (e.hp <= 0 || e.type === 'core' || e.type === 'missile' || e.point.distanceTo(a.p) > 46) continue
+      const p = mark(
+        camera,
+        e.point.clone().add(new V(0, e.rules.tall ?? 1.45 * (e.rules.scale ?? 1), 0)),
+        w,
+        h,
+        {
+          tone: e.flash ? '#ffffff' : '#ff4e54',
+          size: 4,
+          edge: false,
+        }
+      )
       if (!p) continue
       const full = e.type === 'heavy' ? 52 : 30
       ctx.fillStyle = '#0a0b1cb0'
@@ -241,6 +260,10 @@ export function display() {
     text($('hp'), Math.ceil(a.hp))
     $('bar').style.width = a.hp + '%'
     $('bar').classList.toggle('low', a.hp < 35)
+    const held = clamp((a.plate ?? PLATE) / PLATE, 0, 1)
+    plate.lastChild.firstChild.style.width = held * 100 + '%'
+    const mood = a.shattered ? 'broken' : a.guard ? 'up' : ''
+    if (plate.className !== mood) plate.className = mood
     text($('speed'), Math.round(speed * 3.6))
     text($('line'), state)
     const pips = a.ground ? a.spare : a.dashes
@@ -268,6 +291,7 @@ export function display() {
       chief.children[0].textContent = bar.name
       chief.children[1].firstChild.style.width = bar.health * 100 + '%'
       chief.children[2].textContent = bar.note
+      chief.classList.toggle('friend', !!bar.friend)
     }
     // Racing yourself: seconds ahead of or behind the best run, as they change.
     const racing = Number.isFinite(gap)

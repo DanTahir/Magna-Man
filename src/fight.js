@@ -4,6 +4,7 @@ import { warp } from './plan.js'
 import { walk, wrist } from './actors.js'
 import { bladeTrace, stretch } from './effects.js'
 import { CONTACT, cuts, muzzle } from './limbs.js'
+import { absorb, brace, covers } from './shield.js'
 import { bear, coats, collapse, equip, jolt, jointed, perish, revive } from './troops.js'
 
 const V = T.Vector3
@@ -29,7 +30,24 @@ export const roster = {
   // White sword, no gun. Turns aside some of the dust that comes at him from the front.
   duelist: { hp: 9, pace: 7.4, sight: 50, damage: 13, rest: 1.15, tell: 0.62, points: 240 },
   drone: { hp: 3, pace: 11, sight: 70, damage: 6, rest: 1.65, tell: 0.45, points: 90, flying: true },
+  // Floats, and needs no line of sight: its lightning goes through buildings. It has
+  // to hang still while it charges, and `lock` is when it stops following the suit.
+  eye: {
+    hp: 12,
+    pace: 8,
+    sight: 78,
+    damage: 20,
+    rest: 3.1,
+    tell: 1.35,
+    lock: 0.42,
+    points: 350,
+    flying: true,
+    tall: 1.5,
+    girth: 1.25,
+  },
   core: { hp: 12, pace: 0, sight: 0, damage: 0, rest: 9, points: 400, fixed: true },
+  // Fired by SOLDIER. One good hit sets it off early.
+  missile: { hp: 2, pace: 0, sight: 0, damage: 0, rest: 9, points: 40, fixed: true },
 }
 // Someone who has just noticed the suit needs a moment before shooting at it.
 const reaction = 0.34,
@@ -91,7 +109,10 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     if (stack.length) return stack.pop()
     let obj
     if (type === 'drone' && models.drone) obj = models.drone()
-    else if (type === 'core') obj = models.core?.() ?? new T.Group()
+    else if (type === 'eye' && models.gear?.Eye) {
+      obj = models.gear.Eye()
+      obj.iris = obj.getObjectByName?.('EyeIris')
+    } else if (roster[type].fixed) obj = models.core?.() ?? new T.Group()
     else {
       obj = models.actor('merc', coats[type] ?? coats.rifle)
       equip(obj, type, models.gear)
@@ -111,6 +132,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     lastSwing = -9,
     // A cut under way that has yet to reach anybody.
     cut = null,
+    // Somebody else the enemy may be after, and who stray rounds can hit.
+    wards = [],
     now = 0,
     gaze = 0,
     from = null
@@ -143,7 +166,13 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     }
     return { x: best.x, z: best.z, half: Math.max(0.6, half - 1), depth: Math.max(0.6, depth - 1) }
   }
-  function spawn(type, x, y, z, { team = 3, i = foes.length, area, hidden = false, hp, follow } = {}) {
+  function spawn(
+    type,
+    x,
+    y,
+    z,
+    { team = 3, i = foes.length, area, hidden = false, hp, follow, quarry, hold } = {}
+  ) {
     const rules = roster[type]
     const obj = body(type)
     const home = new V(x, y + (rules.flying || rules.fixed ? 0 : 1), z)
@@ -155,6 +184,10 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       team,
       i,
       follow,
+      // Hunts this one first, unless the suit gets in the way. `hold` keeps him on a street.
+      quarry,
+      hold,
+      anger: 0,
       area: area ?? (rules.flying || rules.fixed ? null : footing(home)),
       point: home.clone(),
       v: new V(),
@@ -189,7 +222,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     e.obj.visible = false
     const at = foes.indexOf(e)
     if (at >= 0) foes.splice(at, 1)
-    if (e.type !== 'core' || !e.follow) (spare[e.type] ??= []).push(e.obj)
+    if (!e.rules.fixed || !e.follow) (spare[e.type] ??= []).push(e.obj)
+    else scene.remove(e.obj)
   }
   function clear() {
     for (const e of [...foes]) retire(e)
@@ -198,6 +232,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
       t.mesh.visible = false
     }
     lock.visible = false
+    fx.bolts?.clear()
+    wards = []
     target = null
   }
   // The opening contract. Later chapters bring their own squads, and a retry
@@ -292,6 +328,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     if (!e.rules.fixed && !e.rules.flying) jolt(e, push, { dust: 0.34, blade: 0.85, parry: 0.9 }[how] ?? 1.3)
     // Being hit gives the attacker away, seen or not.
     e.alert = 4
+    e.anger = 5
     if (from) e.last.copy(from)
     if (how !== 'dust' && !e.rules.fixed) {
       e.stagger = Math.max(e.stagger, e.type === 'heavy' ? 0.35 : 0.7)
@@ -306,16 +343,17 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     react('hit', { e, n, how })
     if (e.hp > 0) return false
     e.hp = 0
-    if (e.type === 'core') {
+    if (e.type === 'missile') e.down = 3
+    else if (e.type === 'core') {
       fx.burst(e.point, 0xff5a4a, 90, 16, 0.8)
       e.obj.visible = false
       e.down = 3
-    } else if (e.type === 'drone') {
+    } else if (e.rules.flying) {
       // Batteries and rotors go up together. Nothing is left to fall.
       e.obj.visible = false
       e.down = 3
-      fx.burst(e.point, 0x7fe0ff, 50, 12, 0.5)
-      if (fx.impact?.explode) fx.impact.explode(e.point, 1.35, floorBelow(e.point))
+      fx.burst(e.point, e.type === 'eye' ? 0x9fb0ff : 0x7fe0ff, 50, 12, 0.5)
+      if (fx.impact?.explode) fx.impact.explode(e.point, e.type === 'eye' ? 2.1 : 1.35, floorBelow(e.point))
       else fx.impact?.blast(e.point, 0.7)
       sound('burst', e.point)
     } else fall(e, push.lengthSq() > 4 ? push.clone().setY(Math.max(3.5, push.y)) : new V(0, 4, 0), how)
@@ -367,15 +405,24 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     combo = 2
     sound('blade')
     if (e.guard) unshield(e)
-    hit(e, e.type === 'core' ? 6 : 5, away.multiplyScalar(9).setY(8.5), 'strike')
+    hit(e, e.rules.fixed ? 6 : 5, away.multiplyScalar(9).setY(8.5), 'strike')
   }
 
-  function hurt(a, damage, dir, source) {
+  // `pierce` is for blasts that no shield keeps out.
+  function hurt(a, damage, dir, source, pierce = false) {
+    if (a.ward) return a.hurt(damage, dir)
     if (a.evade > 0) {
       if (a.evade > 0.1) react('dodge', { source })
       return false
     }
     if (a.zip) return false
+    if (a.guard && !pierce && covers(gaze, dir)) {
+      const broken = absorb(a, damage)
+      a.v.addScaledVector(dir, 1 + damage * 0.05)
+      sound(broken ? 'shatter' : 'block')
+      react(broken ? 'shatter' : 'block', { damage, dir })
+      return false
+    }
     // The suit cushions the hit, but the transmitted impulse still hurts.
     a.hp = Math.max(0, a.hp - damage)
     a.hit = 0.32
@@ -420,7 +467,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     clatter: (p) => sound('clatter', p),
   }
   function ragdoll(e, dt) {
-    if (e.type === 'core' || e.type === 'drone') {
+    if (e.rules.fixed || e.rules.flying) {
       e.down += dt
       if (e.down > 3.2) retire(e)
       return
@@ -463,6 +510,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     sight = new V()
   function spot(e, a, dist) {
     if (dist >= e.rules.sight) return false
+    // Walls mean nothing to the eye.
+    if (e.type === 'eye') return true
     for (const y of [0, 0.62]) {
       head.copy(a.p).y += y
       const far = sight.copy(head).sub(e.point).length()
@@ -485,6 +534,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     e.stagger = Math.max(0, e.stagger - dt)
     for (const k of ['block', 'recover', 'after']) e[k] = Math.max(0, (e[k] ?? 0) - dt)
     e.cool -= dt
+    e.anger = Math.max(0, e.anger - dt)
     e.look -= dt
     if (e.look <= 0) {
       e.look = glance
@@ -502,25 +552,45 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     const ready = sees && !busy && a.hp > 0
 
     if (rules.flying) {
-      const orbit = t * 0.5 + e.i * 1.57
+      const watcher = e.type === 'eye',
+        ring = watcher ? 23 : 12
+      const orbit = t * (watcher ? 0.16 : 0.5) + e.i * (watcher ? 2.6 : 1.57)
       const goal = e.alert
         ? known
             .clone()
-            .add(new V(Math.cos(orbit) * 12, 4.5 + Math.sin(t * 1.3 + e.i) * 1.6, Math.sin(orbit) * 12))
+            .add(
+              new V(
+                Math.cos(orbit) * ring,
+                (watcher ? 7 : 4.5) + Math.sin(t * 1.3 + e.i) * 1.6,
+                Math.sin(orbit) * ring
+              )
+            )
         : e.home
             .clone()
             .add(new V(Math.sin(t * 0.5 + e.i) * 4, Math.sin(t + e.i), Math.cos(t * 0.4 + e.i) * 4))
       const wanted = goal.sub(e.point).clampLength(0, rules.pace)
-      e.v.lerp(wanted, 1 - Math.exp(-dt * (busy ? 0.6 : 2.4)))
+      // An eye about to strike hangs dead still. That is the moment to move.
+      const still = watcher && (e.windup > 0 || e.after > 0)
+      if (still) e.v.multiplyScalar(Math.exp(-dt * 14))
+      else e.v.lerp(wanted, 1 - Math.exp(-dt * (busy ? 0.6 : watcher ? 1.5 : 2.4)))
       const step = e.v.length() * dt
-      if (step > 1e-4 && ray(boxes, e.point, e.v.clone().normalize(), step + 0.7))
+      if (step > 1e-4 && ray(boxes, e.point, e.v.clone().normalize(), step + (watcher ? 1.9 : 0.7)))
         e.v.multiplyScalar(-0.4).add(new V(0, 2, 0))
       e.point.addScaledVector(e.v, dt)
       e.obj.position.copy(e.point)
       // On patrol a drone looks where it flies.
       if (e.alert) face(e, delta, dt)
       else if (e.v.lengthSq() > 0.2) turnTo(e, e.v, dt)
-      e.obj.rotation.x = clamp(-e.v.dot(delta.clone().normalize()) * 0.03, -0.35, 0.35) + e.flash * 1.6
+      if (watcher) {
+        // It looks straight at him, and the iris spins up and opens with the charge.
+        const up = e.alert ? Math.atan2(delta.y, Math.hypot(delta.x, delta.z)) : 0
+        e.obj.rotation.x = T.MathUtils.damp(e.obj.rotation.x, clamp(up, -1.2, 1.2), 6, dt) + e.flash * 0.25
+        const k = e.windup > 0 ? 1 - e.windup / rules.tell : 0
+        if (e.obj.iris) {
+          e.obj.iris.rotation.z += dt * (0.5 + 16 * k)
+          e.obj.iris.scale.setScalar(1 - 0.16 * Math.sin(t * 0.9 + e.i) ** 8 + 0.24 * k)
+        }
+      } else e.obj.rotation.x = clamp(-e.v.dot(delta.clone().normalize()) * 0.03, -0.35, 0.35) + e.flash * 1.6
       e.obj.spin?.(dt)
     } else {
       const { area } = e
@@ -540,11 +610,20 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         goal.x += Math.sin(t * 1.2 + e.i) * 2 + ((e.i % 4) - 1.5) * 2.1
         goal.z += Math.cos(t + e.i) * 1.2
       } else goal.x += Math.sin(t * 0.86 + e.i) * 1.65
-      goal.set(
-        clamp(goal.x, area.x - area.half, area.x + area.half),
-        e.home.y,
-        clamp(goal.z, area.z - area.depth, area.z + area.depth)
-      )
+      if (e.hold) {
+        // On a street he keeps up with whoever he is after, at his own distance.
+        if (e.alert && !/lancer|duelist/.test(e.type)) {
+          const angle = e.i * 2.4 + t * 0.1,
+            away = e.type === 'sniper' ? 24 : 11 + (e.i % 3) * 2.5
+          goal.set(known.x + Math.sin(angle) * away, 0, known.z + Math.cos(angle) * away)
+        }
+        e.hold(goal).y = e.home.y
+      } else
+        goal.set(
+          clamp(goal.x, area.x - area.half, area.x + area.half),
+          e.home.y,
+          clamp(goal.z, area.z - area.depth, area.z + area.depth)
+        )
       // Squad mates keep an arm's length apart instead of sharing a corner.
       for (const o of foes) {
         if (o === e || o.hp <= 0 || o.rules.flying || o.rules.fixed) continue
@@ -622,6 +701,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     }
 
     const muzzle = () =>
+      (e.type === 'eye' ? e.obj.localToWorld?.(new V(0, 0, -1.72)) : null) ??
       e.obj.saber?.localToWorld(new V(0, 0.05, -0.9)) ??
       e.obj.j?.muzzle?.getWorldPosition(new V()) ??
       e.point.clone().add(new V(0, rules.flying ? -0.3 : 0.35, 0))
@@ -641,11 +721,12 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     if (e.windup > 0) {
       e.windup -= dt
       const k = clamp(1 - e.windup / (e.tell ?? rules.tell), 0, 1)
-      threats.push({ point: e.point, urgency: clamp(0.25 + 0.75 * k, 0, 1) })
+      if (!a.ward) threats.push({ point: e.point, urgency: clamp(0.25 + 0.75 * k, 0, 1) })
       // The glint sits on the weapon itself, so the warning and its source are one.
-      if (e.type !== 'lancer') fx.impact?.warn(muzzle(), k, e.type === 'heavy' ? 0.75 : 0.5)
+      if (e.type !== 'lancer') fx.impact?.warn(muzzle(), k, { heavy: 0.75, eye: 1.5 }[e.type] ?? 0.5)
       else fx.impact?.warn(muzzle(), k, 0.6)
       if (!ready && e.type !== 'sniper') e.windup = 0
+      if (e.type === 'eye') gather(e, a, muzzle(), k, dt)
       if (e.type === 'sniper') {
         if (e.windup > 0.28 && sees) e.aim.lerp(lead(150, 0), 1 - Math.exp(-dt * 7))
         lock.visible = true
@@ -672,6 +753,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         }
         e.cool = rules.rest + 0.13 * (e.i % 4)
         if (e.type === 'duelist') cleave(e, a, delta, dist)
+        if (e.type === 'eye' && ready) discharge(e, a, muzzle())
       }
     } else if (e.again && e.after <= 0.1 && ready) {
       // The second cut comes back along the first, with less warning.
@@ -696,10 +778,51 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         e.stroke = 0
         e.again = Math.random() < 0.5
       }
-      if (e.type === 'sniper') e.aim.copy(a.p)
+      if (e.type === 'eye') {
+        e.aim.copy(a.p)
+        sound('volt', e.point)
+      } else if (e.type === 'sniper') e.aim.copy(a.p)
       // Close and heavy attacks whine. A rifle or drone only clicks as it locks on.
       else sound(/lancer|heavy|duelist/.test(e.type) ? 'charge' : 'aim', e.point)
     }
+  }
+
+  // Lightning on its way: arcs between the emitters, and a thread to where it will
+  // strike. The thread follows him at first and then stays where it is.
+  function gather(e, a, tip, k, dt) {
+    if (e.windup > e.rules.lock) e.aim.lerp(a.p, 1 - Math.exp(-dt * 12))
+    if (!fx.bolts) return
+    const spoke = e.i + k * 5
+    for (let i = 0; i < 2; i++) {
+      const angle = spoke + i * 2.1 + Math.random() * 2
+      const prong = e.obj.localToWorld(new V(Math.cos(angle) * 0.72, Math.sin(angle) * 0.72, -1.6))
+      fx.bolts.bolt(prong, tip, { girth: 0.012 + 0.022 * k, swing: 0.3 })
+    }
+    const late = e.windup <= e.rules.lock
+    fx.bolts.bolt(tip, e.aim, { girth: late ? 0.011 : 0.004, swing: late ? 0.012 : 0.003, ghost: 1.3 })
+    fx.burst(e.aim, 0xa9b8ff, late ? 4 : 1, late ? 3 : 1.4, 0.2)
+  }
+  // It goes through everything up to the point it was aimed at, and a little past it.
+  function discharge(e, a, tip) {
+    e.after = 0.3
+    const dir = e.aim.clone().sub(tip),
+      reach = dir.length() + 1
+    dir.normalize()
+    const end = tip.clone().addScaledVector(dir, reach)
+    const rel = a.p.clone().sub(tip)
+    const miss = rel.addScaledVector(dir, -clamp(rel.dot(dir), 0, reach)).length()
+    fx.bolts?.bolt(tip, end, { life: 0.3, girth: 0.085, swing: 0.055, forks: 6, ghost: 1.3 })
+    fx.bolts?.bolt(tip, e.aim, { life: 0.2, girth: 0.05, swing: 0.1, forks: 3, ghost: 1 })
+    fx.impact?.flash(tip, 3.4, 0xb4c2ff)
+    fx.impact?.flash(e.aim, 2.6, 0xb4c2ff)
+    fx.impact?.spark?.(e.aim, 30, 15, 0.4, 0xbcc8ff, { girth: 0.022 })
+    // Where it leaves the wall on his side, the facade spits sparks.
+    const wall = ray(boxes, e.aim, dir.clone().negate(), reach)
+    if (wall) fx.impact?.spark?.(wall.point, 22, 12, 0.4, 0xbcc8ff, { dir, aim: 0.5, girth: 0.02 })
+    sound('arc', e.point)
+    sound('arc', e.aim)
+    react('lightning', { at: e.aim })
+    if (miss < 1.5) hurt(a, e.rules.damage, dir, e)
   }
 
   // The white sword arrives. Iron in its way stops it, distance or a dash avoids it.
@@ -768,12 +891,13 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         ragdoll(e, dt)
         continue
       }
-      think(e, a, dt, t, threats)
+      think(e, e.quarry?.hp > 0 && !e.anger ? e.quarry : a, dt, t, threats)
       if (e.hp <= 0) continue
       const s = e.point.clone().sub(eye)
       const range = s.length(),
         along = s.dot(dir)
-      const aimError = (s.addScaledVector(dir, -along).length() - 0.61) / Math.max(1, range)
+      const aimError =
+        (s.addScaledVector(dir, -along).length() - (e.rules.girth ?? 0.61)) / Math.max(1, range)
       if (
         along > 0 &&
         range < 120 &&
@@ -795,7 +919,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
 
     // The edge arrives a moment after the swing starts, so that is when it lands.
     if (cut && a.blade <= cut.lock - CONTACT) land(a)
-    if (k.blade && !a.blade && !a.zip) {
+    if (brace(a, k.shield, dt)) sound('raise')
+    if (k.blade && !a.blade && !a.zip && !a.guard) {
       // The right arm is needed for the sword. Release a right-hand grip first.
       if (a.rope && a.hand === 1) {
         a.rope = null
@@ -847,7 +972,7 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
         }
     }
 
-    if (k.fire && !a.blade && !a.fire && !a.zip) {
+    if (k.fire && !a.blade && !a.fire && !a.zip && !a.guard) {
       a.fire = 0.126
       a.arm = a.rope ? -a.hand : -(a.arm || -1)
       const dest = target
@@ -884,12 +1009,20 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
           const travel = clamp(ahead, 0, length)
           rel.addScaledVector(shot.dir, -travel)
           const near = rel.length()
-          if (near < 0.84 && (!block || block.dist > travel)) {
+          if (near < (a.guard ? 1.15 : 0.84) && (!block || block.dist > travel)) {
             shot.life = 0
             hurt(a, shot.damage, shot.dir, shot.owner)
           } else if (near < 1.9 && ahead > 0 && ahead < length && !shot.passed) {
             shot.passed = true
             sound('whiz')
+          }
+          for (const w of wards) {
+            if (w.hp <= 0 || shot.life <= 0) continue
+            const to = w.p.clone().sub(shot.p),
+              way = clamp(to.dot(shot.dir), 0, length)
+            if (to.addScaledVector(shot.dir, -way).length() > 0.7 || (block && block.dist < way)) continue
+            shot.life = 0
+            w.hurt(shot.damage, shot.dir)
           }
         } else {
           for (const e of foes) {
@@ -926,6 +1059,8 @@ export function combat(scene, models, boxes, fx, sound, notify, react = () => {}
     hit,
     tracer,
     hurt,
+    retire,
+    protect: (...list) => (wards = list),
     foes,
     get target() {
       return target

@@ -368,3 +368,42 @@
     animation: none;
   }
 }
+/* 0.10: the iron shield's own bar, and the health of somebody worth protecting. */
+#plate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font: 600 10px var(--mono);
+  letter-spacing: 0.08em;
+  color: #ffc9c0;
+}
+#plate > div {
+  flex: 1;
+  height: 6px;
+  background: #0a0b1cc4;
+  transform: skewX(-20deg);
+}
+#plate i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #8d5b66, #ffb4a2);
+}
+#plate.up i {
+  background: #fff;
+}
+#plate.broken {
+  color: #ff5a64;
+}
+#plate.broken i {
+  background: repeating-linear-gradient(90deg, #ff3553 0 5px, #ff355340 5px 9px);
+}
+#chief.friend i {
+  background: linear-gradient(90deg, #12c97e, #7dffd0);
+}
+#radio[data-who='WREN'] {
+  border-color: #3dffb4;
+}
+#radio[data-who='WREN'] b {
+  color: #3dffb4;
+}

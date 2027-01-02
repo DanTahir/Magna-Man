@@ -137,7 +137,8 @@ export function gamepad(play, pressed, settings, act) {
     edge(7, 'swing')
     edge(5, 'fire')
     edge(2, 'blade')
-    edge(6, 'dive')
+    edge(6, 'shield')
+    edge(10, 'dive')
     if (south) k.jump = true
     if (east) k.dash = true
     if (hit(3)) act('hook')

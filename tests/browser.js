@@ -53,7 +53,7 @@ try {
   await page.click('#showroom')
   assert.equal(await page.textContent('#modelName'), 'APEX R')
   const exhibits =
-    'car touring lumen vanta porter goliath hero merc duelist courier local executive engineer kestrel wasp warden'
+    'car touring lumen vanta porter goliath hero merc duelist courier local executive engineer kestrel wasp warden whistleblower watcher soldier'
   for (const subject of exhibits.split(' ')) {
     await page.waitForTimeout(200)
     await page.screenshot({ path: 'test-output/' + subject + '.png' })

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { poseTitle, walk } from './actors.js'
 import { rides } from './rides.js'
+import { researcher } from './witness.js'
 import { coats, equip, pose } from './troops.js'
 
 export function gallery(models, environment, back, renderer, assets) {
@@ -77,6 +78,9 @@ export function gallery(models, environment, back, renderer, assets) {
     ['KESTREL', 'PRIVATE HOVERCAR', ...craft('Spinner', 0.9, 0.42, 6.6, 0.85, 1.5)],
     ['WASP', 'HUNTER DRONE', ...craft('Drone', 1.3, 1.15, 4.4, 1.1, 1.1)],
     ['WARDEN', 'HALCYON GUNSHIP', ...craft('Warden', 0.34, 1.75, 8.4, 1.6, 2.3)],
+    ['WHISTLEBLOWER', 'DR. ELIAS WREN', ...person(researcher(models))],
+    ['WATCHER', 'HALCYON LIGHTNING EYE', ...craft('Eye', 0.85, 1.25, 5.2, 1.2, 1.1)],
+    ['SOLDIER', 'HALCYON WAR MACHINE', ...craft('Soldier', 0.36, 0.21, 8, 1.35, 1.25)],
   ].map(([name, kind, ...rest], i, all) => [
     name,
     `${two(i + 1)} / ${two(all.length)}     ·     ${kind}`,

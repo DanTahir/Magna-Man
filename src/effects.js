@@ -282,3 +282,115 @@ export function shockwave(scene) {
   }
   return show
 }
+
+// Lightning. A bolt is a jagged chain of thin rods with a few side branches, torn
+// into a new shape many times a second. The faint copy is drawn over everything,
+// so a charge behind a building can still be seen coming.
+export function lightning(scene) {
+  const limit = 420
+  const layer = (gain, opacity, through) => {
+    const mesh = new T.InstancedMesh(
+      new T.CylinderGeometry(1, 1, 1, 5, 1, true),
+      new T.MeshBasicMaterial({
+        color: new T.Color(0.62, 0.72, 1).multiplyScalar(gain),
+        transparent: true,
+        opacity,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        depthTest: !through,
+      }),
+      limit
+    )
+    mesh.frustumCulled = false
+    mesh.count = 0
+    scene.add(mesh)
+    return mesh
+  }
+  const bright = layer(6.5, 0.95, false),
+    faint = layer(2.2, 0.3, true)
+  const bolts = []
+  const rod = new T.Object3D()
+  const jitter = () => Math.random() - 0.5
+  function chain(from, to, swing, count) {
+    const points = [from.clone()],
+      reach = from.distanceTo(to)
+    for (let i = 1; i < count; i++) {
+      const u = i / count,
+        k = swing * reach * Math.sin(Math.PI * u) ** 0.6
+      points.push(
+        from
+          .clone()
+          .lerp(to, u)
+          .add(new V(jitter() * k, jitter() * k, jitter() * k))
+      )
+    }
+    points.push(to.clone())
+    return points
+  }
+  function shape(b) {
+    const reach = b.from.distanceTo(b.to)
+    const main = chain(b.from, b.to, b.swing, clamp(Math.round(reach / 1.7), 4, 26))
+    b.rods = main.slice(1).map((p, i) => [main[i], p, 1])
+    for (let i = 0; i < b.forks; i++) {
+      const at = 1 + Math.floor(Math.random() * (main.length - 2))
+      const way = b.to
+        .clone()
+        .sub(b.from)
+        .multiplyScalar(0.1 + Math.random() * 0.1)
+      const side = new V().randomDirection().multiplyScalar(way.length() * 0.9)
+      const fork = chain(main[at], main[at].clone().add(way).add(side), 0.16, 5)
+      for (let k = 1; k < fork.length; k++) b.rods.push([fork[k - 1], fork[k], 0.5 * (1 - k / 7)])
+    }
+  }
+  return {
+    // With less flashing a bolt keeps one shape and stays dim.
+    calm: false,
+    // `life` of 0 shows it for this one frame, so call it again in the next.
+    bolt(from, to, { life = 0, girth = 0.03, swing = 0.07, forks = 0, ghost = 1 } = {}) {
+      if (bolts.length > 40) return
+      const b = { from: from.clone(), to: to.clone(), life, span: life, girth, swing, forks, ghost, torn: 0 }
+      shape(b)
+      bolts.push(b)
+    },
+    tick(dt) {
+      let n = 0,
+        m = 0
+      const put = (mesh, i, [from, to, k], girth) => {
+        rod.position.lerpVectors(from, to, 0.5)
+        const d = to.clone().sub(from)
+        rod.scale.set(girth * k, d.length() * 1.04, girth * k)
+        rod.quaternion.setFromUnitVectors(axis, d.normalize())
+        rod.updateMatrix()
+        mesh.setMatrixAt(i, rod.matrix)
+      }
+      for (let i = bolts.length - 1; i >= 0; i--) {
+        const b = bolts[i]
+        const k = b.span ? Math.max(0, b.life / b.span) : 1
+        for (const one of b.rods) {
+          if (n < limit) put(bright, n++, one, b.girth * (0.25 + 0.75 * k))
+          if (b.ghost && m < limit) put(faint, m++, one, b.girth * b.ghost * k)
+        }
+        b.life -= dt
+        b.torn += dt
+        if (b.life <= 0) bolts.splice(i, 1)
+        else if (b.torn > 0.045 && !this.calm) {
+          b.torn = 0
+          shape(b)
+        }
+      }
+      bright.material.opacity = this.calm ? 0.35 : 0.95
+      for (const [mesh, count] of [
+        [bright, n],
+        [faint, m],
+      ]) {
+        mesh.count = count
+        mesh.visible = count > 0
+        if (count) mesh.instanceMatrix.needsUpdate = true
+      }
+    },
+    clear() {
+      bolts.length = 0
+      this.tick(0)
+    },
+  }
+}

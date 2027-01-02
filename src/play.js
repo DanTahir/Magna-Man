@@ -16,12 +16,15 @@ import {
 } from './motion.js'
 import { EDGE } from './plan.js'
 import { poseHero, wrist } from './actors.js'
-import { dust, filament, bladeTrace, shockwave } from './effects.js'
+import { dust, filament, bladeTrace, lightning, shockwave } from './effects.js'
 import { impacts } from './impact.js'
 import { phantom } from './ghost.js'
 import { combat } from './fight.js'
 import { warden } from './boss.js'
-import { missions } from './missions.js'
+import { FREE, missions } from './missions.js'
+import { soldier } from './mech.js'
+import { witness } from './witness.js'
+import { bulwark } from './shield.js'
 import { promenade } from './skyways.js'
 import { mood } from './mood.js'
 
@@ -81,6 +84,8 @@ export function game(
     slash = bladeTrace(scene),
     ring = shockwave(scene),
     impact = (fx.impact = impacts(scene)),
+    bolts = (fx.bolts = lightning(scene)),
+    shield = bulwark(scene, fx),
     spectre = phantom(scene, () => models.actor('hero'))
   const style = { score: 0, chain: 0, heat: 0, mult: 1, idle: 0 }
   let a, elapsed, acc, zoom, bank, shake, slow, stop, over, prior, near, tunnel, kick, idleLook, quiet
@@ -105,6 +110,8 @@ export function game(
     const people = [{ p: a.p, v: a.v }]
     for (const e of fight.foes)
       if (e.hp > 0 && !e.rules.flying && !e.rules.fixed) people.push({ p: e.point, v: e.v })
+    if (ward.walking) people.push({ p: ward.p, v: ward.v })
+    people.push(...mech.crowd)
     city.traffic.step(dt, a.p, people)
     for (const car of city.traffic.cars) {
       if (!car.held) car.patience = 0
@@ -157,10 +164,11 @@ export function game(
           fall: 'Long way down',
           blade: 'Cut down',
         }[how] ?? 'Takedown'
+      if (e.type === 'missile') return award('Missile down', e.rules.points)
       award(a.ground ? label : 'Air ' + label.toLowerCase(), e.rules.points)
-      if (e.type === 'drone') {
+      if (e.rules.flying) {
         const near = 1 / (1 + (e.point.distanceTo(a.p) / 14) ** 2)
-        ignite(e.point, 20, 0.42)
+        ignite(e.point, e.type === 'eye' ? 30 : 20, e.type === 'eye' ? 0.6 : 0.42)
         shake = Math.max(shake, 0.75 * near)
         rumble(0.7 * near, 0.5 * near, 170)
       }
@@ -193,13 +201,45 @@ export function game(
       hud.wound(info.dir, view.yaw)
       rumble(Math.min(1, 0.35 + info.damage * 0.03), 0.4, 120 + info.damage * 6)
     }
+    // What the shield takes still pushes, but it costs nothing else.
+    if (name === 'block' || name === 'shatter') {
+      shield.strike(info.dir)
+      const broken = name === 'shatter'
+      shake = Math.max(shake, broken ? 0.7 : 0.16 + info.damage * 0.012)
+      rumble(broken ? 0.9 : 0.3, 0.5, broken ? 240 : 70)
+      if (broken) {
+        fx.burst(shield.mesh.position, 0xff2c48, 160, 11, 0.9)
+        impact.spark(shield.mesh.position, 30, 14, 0.5, 0xff6a50, { girth: 0.02 })
+      }
+    }
+    if (name === 'lightning') {
+      const near = 1 / (1 + (info.at.distanceTo(a.p) / 9) ** 2)
+      shake = Math.max(shake, 0.6 * near)
+      if (!settings.calm) mood.flash.value = Math.max(mood.flash.value, 0.22 * near)
+      rumble(0.6 * near, 0.8 * near, 120)
+    }
+    if (name === 'blast' || name === 'stomp') {
+      const near = 1 / (1 + (info.at.distanceTo(a.p) / 13) ** 2)
+      shake = Math.max(shake, (info.strength ?? 0.95) * near)
+      rumble((info.strength ?? 0.9) * near, 0.4 * near, name === 'blast' ? 220 : 90)
+      if (name === 'blast') ignite(info.at, 24, 0.45)
+      else if (info.strength === 1) displace(info.at, 0.035 * near)
+    }
+    if (name === 'stage') {
+      slow = Math.max(slow, 0.6)
+      shake = Math.max(shake, 0.8)
+      award('Armour broken', 700)
+    }
     if (name === 'ringout') award('Off the edge', 60)
     if (name === 'core' || name === 'bossdown') {
       slow = 1
       shake = 1
-      displace(boss.active ? boss.position : a.p, 0.03)
+      displace(info.at ?? (boss.active ? boss.position : a.p), 0.03)
       rumble(1, 1, 420)
-      award(name === 'core' ? 'Reactor torn out' : 'WARDEN down', name === 'core' ? 700 : 2500)
+      award(
+        name === 'core' ? 'Reactor torn out' : (info.name ?? 'WARDEN') + ' down',
+        name === 'core' ? 700 : 2500
+      )
     }
     if (name === 'deflect') {
       shake = Math.max(shake, 0.12)
@@ -212,8 +252,8 @@ export function game(
       savour = true
       shake = 2
       mood.flash.value = 0.4
-      ignite(boss.position, 95, 2.6)
-      const at = boss.position.clone()
+      const at = (info.at ?? boss.position).clone()
+      ignite(at, 95, 2.6)
       displace(at, 0.075)
       ring(at, 0xffb070, 30, 0.9)
       ring(at, 0xffe8cc, 17, 0.55)
@@ -223,7 +263,11 @@ export function game(
   }
   const fight = combat(scene, models, boxes, fx, spatial, (text) => hud.notify(text), react)
   const boss = warden(scene, models.gear?.Warden, boxes, fight, fx, spatial, react)
-  const quests = missions({ scene, city, models, fight, boss, audio, hud, store, end })
+  const mech = soldier(scene, models, city, fight, fx, spatial, react)
+  const ward = witness(scene, models, city, { fx, sound: spatial })
+  const quests = missions({ scene, city, models, fight, boss, mech, ward, audio, hud, store, end })
+  // Either of the two big machines.
+  const giant = () => boss.active || mech.active
   let slammed = false
   // Where no slab is known, the cracks simply run their full length.
   const open = { lo: [-1e4, 0, -1e4], hi: [1e4, 0, 1e4] }
@@ -252,7 +296,10 @@ export function game(
       dash: false,
       zip: false,
       slam: false,
+      shield: false,
     })
+    hero.userData.brace = null
+    bolts.clear()
     elapsed = acc = bank = shake = slow = stop = kick = idleLook = quiet = flurry = drift = 0
     lastHit = -9
     over = false
@@ -279,7 +326,7 @@ export function game(
         a.p.copy(haven.p)
         keys.yaw = haven.yaw
         const goal = quests.targets(a)[0]?.p
-        if (goal && quests.chapter < 4) keys.yaw = Math.atan2(goal.x - a.p.x, a.p.z - goal.z)
+        if (goal && quests.chapter < FREE) keys.yaw = Math.atan2(goal.x - a.p.x, a.p.z - goal.z)
       }
     } else quests.begin(chapter)
     before.copy(a.p)
@@ -414,7 +461,7 @@ export function game(
       .clone()
       .add(new V(0, 0.61 - a.land * 0.3, 0))
       .add(swayed)
-    const dist = 3.35 + Math.min(speed, 56) * 0.043 + (boss.active ? 0.8 : 0)
+    const dist = 3.35 + Math.min(speed, 56) * 0.043 + (giant() ? 0.8 : 0)
     const offset = f.clone().multiplyScalar(-dist).addScaledVector(right(yaw), 0.64)
     const wall = ray(boxes, origin, offset.clone().normalize(), offset.length(), 0.21)
     if (wall) offset.setLength(Math.max(0.12, wall.dist - 0.03))
@@ -525,6 +572,9 @@ export function game(
     else spectre.hide()
     slash(hero.j.sword, elapsed)
     breeze(dt, eye)
+    shield.tick(hero, a, elapsed, dt)
+    bolts.calm = settings.calm
+    bolts.tick(dt)
     fx.tick(dt)
     ring.tick(dt)
     impact.tick(dt)
@@ -593,7 +643,7 @@ export function game(
     if (style.score > store.data.best) store.data.best = style.score
 
     // How tense things are drives the score and the city mix.
-    const engaged = fight.foes.some((e) => e.hp > 0 && e.alert > 0) || boss.active
+    const engaged = fight.foes.some((e) => e.hp > 0 && e.alert > 0) || giant()
     quiet = engaged ? 0 : quiet + dt
     if (
       quiet > 1.5 &&
@@ -607,11 +657,11 @@ export function game(
       haven.p.copy(solid)
       haven.yaw = keys.yaw
     }
-    city.alert = boss.active
+    city.alert = giant()
     audio.mix({
       speed,
       height: a.p.y,
-      combat: boss.active ? 1 : quiet < 4 && (engaged || quiet > 0) && fight.foes.length ? 0.7 : 0,
+      combat: giant() ? 1 : quiet < 4 && (engaged || quiet > 0) && fight.foes.length ? 0.7 : 0,
       night: mood.night.value,
       storm: quests.storm,
       slow: slow > 0 && !savour,
@@ -666,11 +716,11 @@ export function game(
                     : 'NO ANCHOR',
     })
     a.p.copy(solid)
-    if (!a.hp && !over) {
+    if ((!a.hp || quests.failed) && !over) {
       over = true
       const n = quests.chapter,
         now = quests.standing()
-      outcome = now && { ...now, best: store.data.reach[n] ?? 0 }
+      outcome = now && { ...now, failed: quests.failed, best: store.data.reach[n] ?? 0 }
       if (now) store.data.reach[n] = Math.max(outcome.best, now.value)
       store.save()
       end('lost')
@@ -732,6 +782,10 @@ export function game(
       reset(0)
       fight.tracer(a.p, a.p.clone().setZ(a.p.z - 9))
       impact.prime(a.p)
+      // What only turns up in later contracts.
+      fight.spawn('eye', a.p.x, a.p.y + 3, a.p.z - 12)
+      bolts.bolt(a.p, a.p.clone().setZ(a.p.z - 9), { life: 1, forks: 2 })
+      bolts.tick(0)
       const was = []
       scene.traverse((o) => {
         was.push([o, o.visible, o.frustumCulled, o.autoUpdate])
@@ -747,6 +801,7 @@ export function game(
         }
         fight.clear()
         impact.clear()
+        bolts.clear()
         hud.reset()
         scene.visible = false
       }
@@ -769,6 +824,8 @@ export function game(
     },
     fight,
     boss,
+    mech,
+    ward,
     quests,
     hide() {
       scene.visible = false

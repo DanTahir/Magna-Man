@@ -296,7 +296,7 @@ export function gunplay(hero, a, dt) {
     state.rest = 0
   } else state.rest += dt
   state.fire = fire
-  const ready = state.rest < 0.42 && !(a.blade > 0) && !a.zip && !a.slam
+  const ready = state.rest < 0.42 && !(a.blade > 0) && !a.zip && !a.slam && !a.guard
   for (const i of [0, 1]) {
     const s = i * 2 - 1
     // One hand may be holding a line, or the wall.
