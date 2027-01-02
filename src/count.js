@@ -1,8 +1,10 @@
 // Counts page visits and game starts with GoatCounter, without cookies. This runs on the
 // public site only: the offline copy and the dev server never contact it. To leave a browser
 // out of the numbers, open the site in it once with #toggle-goatcounter after the address.
+const sites = ['magna-man.com', 'dantahir.github.io']
+
 export function count(classic) {
-  if (location.hostname !== 'dantahir.github.io') return
+  if (!sites.includes(location.hostname)) return
   // One fixed address per edition, so links with extra parameters count as the same page.
   window.goatcounter = {
     path: '/Magna-Man/' + (classic ? '?version=sculta' : ''),

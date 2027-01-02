@@ -13,7 +13,8 @@ const slow = Number(process.env.SLOW || 1)
 const [width, height] = (process.env.VIEW || '1440x900').split('x').map(Number)
 const server = live ? null : await createServer({ server: { host: '127.0.0.1', port: 5198 } })
 await server?.listen()
-const url = live ? 'https://dantahir.github.io/Magna-Man/' : server.resolvedUrls.local[0]
+// Plain http works with or without the certificate: GitHub sends it on to https once that is enforced.
+const url = live ? 'http://magna-man.com/' : server.resolvedUrls.local[0]
 console.log('Testing', url)
 mkdirSync('test-output', { recursive: true })
 const browser = await chromium.launch({
