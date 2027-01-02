@@ -237,7 +237,7 @@ export function missions({ scene, city, models, fight, boss, mech = idle, ward, 
         'SABLE',
         'They see through walls and their lightning goes through walls. They must stop to charge. Move then.'
       )
-      tell('SABLE', 'Hold Control for the iron shield if you cannot get away in time.')
+      tell('SABLE', 'Press V for the iron shield if you cannot get away in time.')
     }
     if (n === 6) {
       tell('VOSS', 'Eyes, teams, a gunship. I have been far too subtle with you. Release SOLDIER.')

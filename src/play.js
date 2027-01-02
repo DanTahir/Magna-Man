@@ -208,6 +208,8 @@ export function game(
       shake = Math.max(shake, broken ? 0.7 : 0.16 + info.damage * 0.012)
       rumble(broken ? 0.9 : 0.3, 0.5, broken ? 240 : 70)
       if (broken) {
+        // It stays away until he asks for it again.
+        keys.shield = false
         fx.burst(shield.mesh.position, 0xff2c48, 160, 11, 0.9)
         impact.spark(shield.mesh.position, 30, 14, 0.5, 0xff6a50, { girth: 0.02 })
       }
@@ -805,6 +807,12 @@ export function game(
         hud.reset()
         scene.visible = false
       }
+    },
+    // One press brings the shield up, the next puts it away.
+    toggleShield() {
+      if (!a?.hp) return
+      if (a.shattered) return void audio.sound('deny')
+      keys.shield = !keys.shield
     },
     toggleHour: () => quests.toggleHour(),
     get chapter() {

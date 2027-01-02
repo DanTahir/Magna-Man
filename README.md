@@ -12,7 +12,7 @@ Magna-Man shapes iron through touch. His wrist dispensers feed an unlimited supp
 
 ## New in 0.10
 
-- **An iron shield.** Hold Ctrl and a plate of packed dust grows over your free arm. It stops bullets, blades and lightning from everywhere but behind, also in the middle of a swing. It has its own bar, which refills when you lower it. You can't shoot or use the sword behind it, and once it shatters it needs a few seconds to pull itself together.
+- **An iron shield.** Press V and a plate of packed dust grows over your free arm. It stops bullets, blades and lightning from everywhere but behind, also in the middle of a swing. It has its own bar, which refills once you press V again to put it away. You can't shoot or use the sword behind it, and once it shatters it needs a few seconds to pull itself together.
 - **Smoking Gun.** Dr. Elias Wren, a Halcyon researcher in a bright green coat, wants to hand over the evidence against Voss. Meet him, then keep him alive on the two-minute walk to the newsroom. Mercenaries and drones drop in around him and go for him first. Hit them and they turn on you.
 - **Eight Eyes.** Four teams hold the city, each with two Watchers: large flying eyes whose lightning goes straight through buildings. An eye has to hang still while it charges, and that is your moment to move.
 - **SOLDIER.** A seven-metre war machine hunts you through the streets. It steps on cars, jumps over vans and trucks, and carries two twin guns and two missile launchers. Traffic stops for it. So should you, but only in front of it: the core in its chest is the one place that hurts it.
@@ -108,7 +108,7 @@ New Meridian has been laid out again from the ground up.
 | E | Sword. Three cuts make a combo, and the moving blade returns bullets. |
 | C | Ground slam from the air |
 | Left mouse, held | Fire iron dust |
-| Ctrl, held | Iron shield, also on a line. No dust and no sword meanwhile. |
+| V | Raise the iron shield, and press again to put it away. Works on a line too. No dust and no sword meanwhile. |
 | Shift | Sprint on the ground, dive in the air |
 | 1 / 2 / 3 | Choose a floor beside an express lift. F there opens the passage entrance. |
 | T | Switch between day and night in free roam |
@@ -116,9 +116,7 @@ New Meridian has been laid out again from the ground up.
 | Enter, Space or R | Retry after a defeat |
 | Escape or P | Pause, settings and chapter select |
 
-The game fills the screen while you play. In Chrome and Edge that also keeps Ctrl+W from closing the tab when you run with the shield up. Other browsers ask before they close it. You can switch full screen off in the pause menu.
-
-A standard gamepad works too: right trigger to swing, right bumper to fire, A to jump, B to dash, X for the sword, Y to zip, left trigger for the shield, a click of the left stick to sprint or dive, left bumper to slam, and View (Back) to race the last trial again.
+A standard gamepad works too: right trigger to swing, right bumper to fire, A to jump, B to dash, X for the sword, Y to zip, left trigger held for the shield, a click of the left stick to sprint or dive, left bumper to slam, and View (Back) to race the last trial again.
 
 ## Opponents
 
