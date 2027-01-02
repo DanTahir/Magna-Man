@@ -1,6 +1,7 @@
 import * as T from 'three'
-import { displayCar } from './street.js'
 import { poseTitle, walk } from './actors.js'
+import { rides } from './rides.js'
+import { coats, equip, pose } from './troops.js'
 
 export function gallery(models, environment, back, renderer, assets) {
   const scene = new T.Scene(),
@@ -25,21 +26,61 @@ export function gallery(models, environment, back, renderer, assets) {
     holder.userData.spin = o.spin
     return holder
   }
-  const items = [
-    ['APEX R', 'HYPERCAR', displayCar(models, false, 0xfe4106)],
-    ['NOVA GT', 'GRAND TOURER', displayCar(models, true, 0x22a2bc)],
-    ['MAGNA-MAN', 'IRON DUST SUIT', models.actor('hero')],
-    ['MERCENARY', 'INTERDICTION UNIT', models.actor('merc')],
-    ['COURIER', 'NEW MERIDIAN', models.actor('courier', 0xc51832)],
-    ['CIVILIAN', 'NEW MERIDIAN', models.actor('local', 0xcb690c)],
-    ['KESTREL', 'PRIVATE HOVERCAR', hover('Spinner', 0.9, 0.42), [6.6, 0.85, 1.5]],
-    ['WASP', 'HUNTER DRONE', hover('Drone', 1.3, 1.15), [4.4, 1.1, 1.1]],
-    ['WARDEN', 'HALCYON GUNSHIP', hover('Warden', 0.34, 1.75), [8.4, 1.6, 2.3]],
-  ].map(([name, kind, obj, shot], i, all) => [
-    name,
-    `0${i + 1} / 0${all.length}     ·     ${kind}`,
+  // A vehicle with its finish to choose. The van and the truck shrink to fit the turntable.
+  const ride = (name, color, distance = 6.85, height = 0.63, scale = 1) => {
+    const o = models.fleet.display(name, color),
+      holder = new T.Group(),
+      { width, length } = rides.find((r) => r.name === name)
+    o.scale.setScalar(scale)
+    holder.add(o)
+    holder.userData.enamel = o.userData.enamel
+    const foot = [width * 0.55 * scale, length * 0.533 * scale]
+    return [holder, { kind: 'ride', distance, height, foot }]
+  }
+  const craft = (name, scale, lift, distance, height, size) => [
+    hover(name, scale, lift),
+    { kind: 'craft', distance, height, foot: [size, size] },
+  ]
+  // People stand on the turntable. What they do there is up to `act`.
+  const person = (obj, act = (t) => walk(obj, t, 0.04)) => [
     obj,
-    shot,
+    { kind: 'person', distance: 4.32, height: 1.02, foot: [0.44, 0.38], act },
+  ]
+  const suit = models.actor('hero'),
+    duelist = models.actor('merc', coats.duelist)
+  equip(duelist, 'duelist', models.gear)
+  const stance = (t) => {
+    poseTitle(suit, t)
+    suit.rotation.y = 0
+    suit.j.legR.rotation.set(0.07, 0, 0.159)
+    suit.j.legL.rotation.set(0.042, 0, -0.159)
+    suit.j.shinR.rotation.x = suit.j.shinL.rotation.x = -0.094
+    suit.j.footR.rotation.z = -0.159
+    suit.j.footL.rotation.z = 0.159
+    suit.position.y = -0.011
+  }
+  const two = (n) => String(n).padStart(2, '0')
+  const items = [
+    ['APEX R', 'HYPERCAR', ...ride('Apex', 0xfe4106)],
+    ['NOVA GT', 'GRAND TOURER', ...ride('Nova', 0x22a2bc)],
+    ['LUMEN', 'CITY POD', ...ride('Lumen', 0xeae8e3, 6.1, 0.74)],
+    ['VANTA', 'ELECTRIC LIFTBACK', ...ride('Vanta', 0x5039ad, 7, 0.66)],
+    ['PORTER', 'DELIVERY VAN', ...ride('Porter', 0xfe4106, 8.3, 0.98, 0.94)],
+    ['GOLIATH', 'HYDROGEN HAULER', ...ride('Goliath', 0x22a2bc, 9.7, 1.08, 0.82)],
+    ['MAGNA-MAN', 'IRON DUST SUIT', ...person(suit, stance)],
+    ['MERCENARY', 'INTERDICTION UNIT', ...person(models.actor('merc'))],
+    ['DUELIST', 'WHITE BLADE', ...person(duelist, (t) => pose(duelist, 'duelist', t))],
+    ['COURIER', 'NEW MERIDIAN', ...person(models.actor('courier', 0xc51832))],
+    ['CIVILIAN', 'NEW MERIDIAN', ...person(models.actor('local', 0xcb690c))],
+    ['EXECUTIVE', 'NEW MERIDIAN', ...person(models.actor('executive', 0x68547b))],
+    ['ENGINEER', 'NEW MERIDIAN', ...person(models.actor('engineer', 0xde6a37))],
+    ['KESTREL', 'PRIVATE HOVERCAR', ...craft('Spinner', 0.9, 0.42, 6.6, 0.85, 1.5)],
+    ['WASP', 'HUNTER DRONE', ...craft('Drone', 1.3, 1.15, 4.4, 1.1, 1.1)],
+    ['WARDEN', 'HALCYON GUNSHIP', ...craft('Warden', 0.34, 1.75, 8.4, 1.6, 2.3)],
+  ].map(([name, kind, ...rest], i, all) => [
+    name,
+    `${two(i + 1)} / ${two(all.length)}     ·     ${kind}`,
+    ...rest,
   ])
   scene.background = new T.Color(0x0c1321)
   scene.fog = new T.FogExp2(0x101c30, 0.017)
@@ -154,16 +195,16 @@ export function gallery(models, environment, back, renderer, assets) {
   $('gallery').appendChild(paint)
   function select(i) {
     index = (i + items.length) % items.length
-    const [name, label, obj] = items[index]
+    const [name, label, obj, view] = items[index],
+      car = view.kind === 'ride'
     $('modelName').textContent = name
     $('modelLabel').textContent = label
-    paint.hidden = index >= 2
-    if (index < 2) repaint(index, obj.userData.enamel.color.getHex())
+    paint.hidden = !car
+    if (car) repaint(index, obj.userData.enamel.color.getHex())
     stage.clear()
     stage.add(obj)
-    turn = index < 2 ? Math.PI + 0.92 : Math.PI - 0.44
-    const wide = items[index][3]?.[2]
-    mat.uniforms.foot.value.set(...(index < 2 ? [1.18, 2.59] : wide ? [wide, wide] : [0.44, 0.38]))
+    turn = car ? Math.PI + 0.92 : Math.PI - 0.44
+    mat.uniforms.foot.value.set(...view.foot)
     elevation = 0
     zoom = 1
     idle = 2
@@ -199,33 +240,21 @@ export function gallery(models, environment, back, renderer, assets) {
       select(index + dir)
     },
     update(t, dt) {
-      if (index === 2) {
-        const suit = items[index][2]
-        poseTitle(suit, t)
-        suit.rotation.y = 0
-        suit.j.legR.rotation.set(0.07, 0, 0.159)
-        suit.j.legL.rotation.set(0.042, 0, -0.159)
-        suit.j.shinR.rotation.x = suit.j.shinL.rotation.x = -0.094
-        suit.j.footR.rotation.z = -0.159
-        suit.j.footL.rotation.z = 0.159
-        suit.position.y = -0.011
-      }
-      const shot = items[index][3]
-      if (index >= 3 && !shot) walk(items[index][2], t, 0.04)
-      if (shot) {
-        items[index][2].position.y = Math.sin(t * 1.3) * 0.05
-        items[index][2].userData.spin?.(dt)
+      const [, , obj, { kind, distance, height, act }] = items[index],
+        standing = kind === 'person'
+      act?.(t)
+      if (kind === 'craft') {
+        obj.position.y = Math.sin(t * 1.3) * 0.05
+        obj.userData.spin?.(dt)
       }
       idle -= dt
       if (idle <= 0 && drag === null) turn += dt * 0.14
       stage.rotation.y = turn
       mat.uniforms.turn.value = turn
       camera.aspect = innerWidth / innerHeight
-      const car = index < 2
-      const d =
-        (shot ? shot[0] : car ? 6.85 : 4.32) * zoom * Math.max(1, (car || shot ? 1.63 : 0.87) / camera.aspect)
-      const h = shot ? shot[1] : car ? 0.63 : 1.02 + Math.max(0, 1 - zoom) * 0.895
-      const angle = elevation + (car || shot ? 0.2 : 0.06)
+      const d = distance * zoom * Math.max(1, (standing ? 0.87 : 1.63) / camera.aspect)
+      const h = height + (standing ? Math.max(0, 1 - zoom) * 0.895 : 0)
+      const angle = elevation + (standing ? 0.06 : 0.2)
       camera.position.set(0, Math.max(0.19, h + d * Math.sin(angle)), d * Math.cos(angle))
       camera.lookAt(0, h, 0)
       camera.updateProjectionMatrix()

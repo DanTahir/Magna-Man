@@ -106,6 +106,39 @@ test('hold to chain down the starting avenue without clipping a tower or landing
   assert.ok(a.p.z < -270)
 })
 
+test('on the line, forward winds him up and back lets him down, and neither stops him', () => {
+  const fly = (z, seconds = 6) => {
+    const a = newPlayer(),
+      k = controls({ z })
+    let low = Infinity
+    for (let i = 0; i < seconds / STEP; i++) {
+      advance(a, k, boxes, STEP)
+      low = Math.min(low, a.p.y)
+      if (a.rope) assert.ok(a.rope.length >= 5 && a.rope.length <= REACH)
+    }
+    return { y: a.p.y, z: a.p.z, low }
+  }
+  const [up, level, down] = [1, 0, -1].map((z) => fly(z))
+  assert.ok(up.y > level.y + 20, up.y + ' above ' + level.y)
+  assert.ok(down.y < level.y - 15, down.y + ' below ' + level.y)
+  for (const { z } of [up, level, down]) assert.ok(z < -150, 'keeps moving down the avenue')
+  // Letting the line out is no way to hit the street.
+  assert.ok(down.low > 2, 'lowest point ' + down.low)
+})
+
+test('a single line gets shorter or longer on request', () => {
+  const [short, plain, long] = [1, 0, -1].map((z) => {
+    const a = newPlayer(),
+      k = controls({ z })
+    for (let i = 0; i < 1.3 / STEP; i++) advance(a, k, boxes, STEP)
+    assert.ok(a.rope?.age > 1.2, 'still on the first line')
+    return { length: a.rope.length, y: a.p.y }
+  })
+  assert.ok(short.length < plain.length - 2, short.length + ' wound in, ' + plain.length + ' left alone')
+  assert.ok(long.length > plain.length + 3, long.length + ' paid out, ' + plain.length + ' left alone')
+  assert.ok(short.y > plain.y + 2 && long.y < plain.y - 2)
+})
+
 test('release keeps momentum, and a timed launch gains height', () => {
   for (const jump of [false, true]) {
     const a = newPlayer(),

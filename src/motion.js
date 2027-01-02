@@ -8,6 +8,9 @@ export const right = (yaw) => new V(Math.cos(yaw), 0, Math.sin(yaw))
 export const UP = new V(0, 1, 0)
 export const STEP = 1 / 120
 export const REACH = 96
+// How fast the tether is wound in or paid out on request, in metres per second.
+const WIND = 13,
+  PAY = 15
 export const SPAWN = new V(-9.7, 39, 10.5)
 export const solid = (x, y, z, w, h, d, attach = true) => ({
   x,
@@ -820,11 +823,28 @@ export function advance(a, keys, boxes, dt, event = () => {}) {
     const radial = p.clone().sub(line.point)
     const dist = radial.length()
     radial.normalize()
-    // A rope transmits tension only. Reel smoothly for street clearance.
-    const reel = clamp(3.4 + (13 - p.y) * 0.74, 3.4, 14)
-    line.length = Math.max(5, Math.min(line.length, dist + 0.65) - reel * dt)
+    // A rope transmits tension only. It always takes in a little, and more near the
+    // street. Forward winds it in on top of that, and back pays it out.
+    // Nobody lets himself down into the traffic: the bottom of the arc stays clear.
+    const room = line.point.y - line.length - groundAt(p.x, p.z)
+    const low = Math.max(
+      clamp(3.4 + (13 - p.y) * 0.74, 3.4, 14),
+      keys.z < 0 ? Math.min(26, (4 - room) * 2.4) : 0
+    )
+    const pay = clamp(-keys.z, 0, 1) * MathUtils.smoothstep(p.y, 7, 22) * MathUtils.smoothstep(room, 1.5, 6)
+    const wind = Math.max(
+      low,
+      3.4 + clamp(keys.z, 0, 1) * (WIND - 3.4) * MathUtils.smoothstep(line.length, 6, 32)
+    )
+    const goal = pay > 0 ? MathUtils.lerp(low, -PAY, pay) : wind
+    // The winch in the dispenser takes a moment to change direction.
+    line.reel = MathUtils.damp(line.reel ?? 3.4, goal, 12, dt)
+    const { reel } = line
+    line.length = clamp(Math.min(line.length, dist + 0.65) - reel * dt, 5, REACH)
+    // A line that is still running out has not had its swing yet.
+    if (reel < 0) line.extra = Math.min(1.1, (line.extra ?? 0) + dt)
     v.y -= 27 * dt
-    const pump = wish.lengthSq() ? wish : f
+    const pump = keys.x ? f.clone().addScaledVector(r, keys.x).normalize() : f
     v.addScaledVector(pump, dt * (v.dot(pump) < 33 ? 23 : 9))
     v.addScaledVector(r, -v.dot(r) * dt * 2.1)
     // Lean into a corner. The view leads and the arc follows.
@@ -893,7 +913,7 @@ export function advance(a, keys, boxes, dt, event = () => {}) {
       (line.overhead && offset.dot(f) < 4.5) ||
       blocked ||
       d < 4 ||
-      line.age > 2.25 ||
+      line.age > 2.25 + (line.extra ?? 0) ||
       offset.y < 1 ||
       (line.age > 0.26 && offset.dot(f) < -6 && v.y > 0)
     )

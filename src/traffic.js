@@ -1,17 +1,15 @@
 import { Vector3 as V } from 'three'
 import { rng } from './city.js'
-import { deck, turned } from './motion.js'
+import { around, deck, press, topAt, turned } from './motion.js'
 import { movers } from './movers.js'
 import { centre, lane, street } from './plan.js'
+import { pick } from './rides.js'
 import { SIDE, taken } from './roads.js'
 
 // Every car drives for itself. It keeps its distance, lets crossing traffic
 // through, stops for anybody in its way and can be stood on. Nothing in here
 // draws, so the tests can run the whole city's traffic without a screen.
-export const LENGTH = 4.86
-export const WIDTH = 2.14
-const HALF = LENGTH / 2,
-  PACE = 10.4,
+const PACE = 10.4,
   // Plan metres between places in the flow. Streets one way run half a place
   // behind the others, so undisturbed traffic slips through every junction.
   PLACE = 52,
@@ -20,8 +18,9 @@ const HALF = LENGTH / 2,
   // From the middle of a junction: where its crossing lanes start, and where to wait.
   BOX = 6,
   LINE = 8.7
-const inside = BOX + HALF,
-  wait = LINE + HALF
+// The same two for the middle of a car, given half its length.
+const inside = (car) => BOX + car.ride.half,
+  wait = (car) => LINE + car.ride.half
 // Further away than this nobody can tell, so junctions let everyone through.
 const WATCH = 175
 const wrap = (d, size) => d - size * Math.round(d / size)
@@ -111,13 +110,38 @@ function circuits(city) {
   return { rings, nodes: [...nodes.values()] }
 }
 
+// How tall a vehicle may be to use a lane. Where a raised road comes down, its
+// ramp hangs low over the street beside it.
+function headroom(ring, boxes) {
+  let room = 9
+  const p = {}
+  for (let s = 0; s < ring.length; s += 3) {
+    ring.at(s, p)
+    for (const side of [-0.75, 0.75]) {
+      const x = p.x + p.tz * side,
+        z = p.z - p.tx * side
+      for (const b of around(boxes, x, z)) {
+        if (b.velocity || b.hi[1] < p.y + 1 || b.lo[1] > p.y + room) continue
+        // Ramps are slabs, so their underside rises with them.
+        const under = b.climb ? topAt(b, x, z) - b.climb.thick : b.lo[1]
+        if (under > p.y + 1 && press(b, { x, y: under + 0.1, z }, 0.3).depth > 0)
+          room = Math.min(room, under - p.y)
+      }
+    }
+  }
+  return room
+}
+
 export function traffic(city, { paints = 8, solids = 12 } = {}) {
   const { rings, nodes } = circuits(city)
   const random = rng(535),
+    // A draw of its own, so a new model leaves every place in the flow as it was.
+    models = rng(2089),
     cars = []
   const add = (ring, s) => {
     const car = {
       id: cars.length,
+      ride: pick(models(), ring.room - 0.15, ring.road || Math.abs(ring.side) > 3),
       ring,
       s: ((s % ring.length) + ring.length) % ring.length,
       v: ring.pace,
@@ -142,11 +166,12 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
   }
   for (const ring of rings) {
     const places = Math.round(ring.length / ring.place)
+    ring.room = headroom(ring, city.boxes)
     const share = ring.road || taken(ring.across, ring.line) ? 0.7 : 0.5
     for (let j = 0; j < places; j++) if (random() < share) add(ring, ring.start + j * ring.place)
     ring.cars.sort((a, b) => a.s - b.s)
     for (const car of ring.cars) {
-      const k = ring.stops.findIndex((stop) => stop.s > car.s - inside)
+      const k = ring.stops.findIndex((stop) => stop.s > car.s - inside(car))
       car.next = Math.max(0, k)
     }
   }
@@ -157,13 +182,15 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
 
   // Both axles follow the lane, so the body leans into ramps and swings round bends.
   function settle(car, dt) {
-    const { ring } = car,
-      yaw = Math.atan2(car.tx, car.tz)
-    ring.at(car.s + 1.45, fore)
-    ring.at(car.s - 1.45, aft)
-    car.x = (fore.x + aft.x) / 2
-    car.y = (fore.y + aft.y) / 2
-    car.z = (fore.z + aft.z) / 2
+    const { ring, ride } = car,
+      yaw = Math.atan2(car.tx, car.tz),
+      k = ride.front / (ride.front - ride.rear),
+      { x, y, z } = car
+    ring.at(car.s + ride.front, fore)
+    ring.at(car.s + ride.rear, aft)
+    car.x = fore.x + (aft.x - fore.x) * k
+    car.y = fore.y + (aft.y - fore.y) * k
+    car.z = fore.z + (aft.z - fore.z) * k
     const dx = fore.x - aft.x,
       dz = fore.z - aft.z,
       n = Math.hypot(dx, dz)
@@ -172,6 +199,12 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
     car.slope = (fore.y - aft.y) / n
     car.spin = dt ? wrap(Math.atan2(car.tx, car.tz) - yaw, Math.PI * 2) / dt : 0
     if (Math.abs(car.spin) > 4) car.spin = 0
+    // Lanes stretch in a bend, so what counts for a rider is how far the car really got.
+    const real = dt ? Math.hypot(car.x - x, car.z - z) / dt : 99,
+      ok = real < 2 * car.v + 2
+    car.vx = ok ? (car.x - x) / dt : car.tx * car.v
+    car.vy = ok ? (car.y - y) / dt : car.slope * car.v
+    car.vz = ok ? (car.z - z) / dt : car.tz * car.v
   }
   for (const car of cars) settle(car, 0)
 
@@ -181,15 +214,18 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
     // Never stop in the middle because the far side is full.
     if (lead) {
       const room = d + wrap(lead.s - car.s, car.ring.length)
-      if (lead.v < 4 && room - 2 * d > -inside && room - 2 * d < inside + LENGTH + 1.9) return false
+      const past = room - 2 * d
+      if (lead.v < 4 && past > -inside(lead) && past < inside(car) + car.ride.half + lead.ride.half + 1.9)
+        return false
     }
-    const from = until(d - inside, car.v) - 0.25,
-      to = until(d + inside, car.v) + 0.25
+    const from = until(d - inside(car), car.v) - 0.25,
+      to = until(d + inside(car), car.v) + 0.25
     for (const o of node.claims) {
       if (o.ring.across === car.ring.across) continue
       const e = wrap(o.ring.stops[o.next].s - o.s, o.ring.length)
-      const held = Math.abs(e) < inside && o.v < 1
-      if (from < (held ? 9 : until(e + inside, o.v)) && to > until(e - inside, o.v)) return false
+      const size = inside(o),
+        held = Math.abs(e) < size && o.v < 1
+      if (from < (held ? 9 : until(e + size, o.v)) && to > until(e - size, o.v)) return false
     }
     // Nobody waits for ever at a busy crossing.
     return !node.patient || node.patient.ring.across === car.ring.across || node.patient.still < car.still
@@ -198,7 +234,10 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
   // How far the lane ahead is clear of people, measured from the front bumper.
   function clearance(car, people) {
     let best = Infinity
-    const far = HALF + 3 + car.v * car.v * 0.09 + car.v * 0.4
+    const { half, width, boxes, roof } = car.ride
+    const far = half + 3 + car.v * car.v * 0.09 + car.v * 0.4,
+      // Whoever jumps over a low car clears it. Nobody clears a van.
+      tall = roof > 2 ? roof - 0.3 : 0.75
     for (const who of people) {
       const dx = who.x - car.x,
         dz = who.z - car.z
@@ -206,12 +245,12 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
       for (let k = 0; k < far; k += 0.9) {
         car.ring.at(car.s + k, at)
         // Somebody on the bonnet, the roof or a deck overhead is not in the way.
-        if (who.feet > at.y + 0.75 || who.head < at.y + 0.1) continue
+        if (who.feet > at.y + (k < half ? boxes[0][3] - 0.13 : tall) || who.head < at.y + 0.1) continue
         const px = who.x - at.x,
           pz = who.z - at.z
         const along = px * at.tx + pz * at.tz
-        if (Math.abs(along) > 0.9 || Math.abs(px * at.tz - pz * at.tx) > WIDTH / 2 + who.r + 0.1) continue
-        const gap = k + along - HALF - who.r
+        if (Math.abs(along) > 0.9 || Math.abs(px * at.tz - pz * at.tx) > width / 2 + who.r + 0.1) continue
+        const gap = k + along - half - who.r
         // Already beside or under the doors: driving on would not hit anyone.
         if (gap < -1.3) break
         // Only somebody who is really there stops a car dead.
@@ -223,14 +262,14 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
   }
 
   function move(car, lead, dt, people) {
-    const { ring } = car
+    const { ring, ride } = car
     // Aim for the nearest place in the flow, without rushing or dawdling much.
     const late = wrap(ring.start + clock * ring.pace - car.s, ring.place)
     let goal = ring.pace + Math.max(-2.2, Math.min(2.8, late * 0.3)),
       grip = 4.5
     if (lead) {
       const gap = wrap(lead.s - car.s, ring.length)
-      const open = (gap <= 0 ? gap + ring.length : gap) - LENGTH - 1.7
+      const open = (gap <= 0 ? gap + ring.length : gap) - ride.half - lead.ride.half - 1.7
       // Spread out again after a queue.
       if (open < 17 && late > -6) goal = Math.min(goal, ring.pace - 1)
       goal = Math.min(goal, safe(open, lead.v))
@@ -238,7 +277,7 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
     const stop = ring.stops[car.next]
     if (stop) {
       let d = wrap(stop.s - car.s, ring.length)
-      if (d < -inside) {
+      if (d < -inside(car)) {
         const { claims } = stop.node
         if (car.claim) claims.splice(claims.indexOf(car), 1)
         car.claim = null
@@ -248,11 +287,17 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
       const ahead = ring.stops[car.next],
         { node } = ahead
       const reach = car.v ** 2 / 9 + 3
-      if (!car.claim && d > -inside && d < wait + reach && (d < wait - 0.6 || grant(car, ahead, d, lead))) {
+      const line = wait(car)
+      if (
+        !car.claim &&
+        d > -inside(car) &&
+        d < line + reach &&
+        (d < line - 0.6 || grant(car, ahead, d, lead))
+      ) {
         car.claim = node
         node.claims.push(car)
       }
-      if (!car.claim && d >= 0) goal = Math.min(goal, safe(d - wait, 0, 4.5))
+      if (!car.claim && d >= 0) goal = Math.min(goal, safe(d - line, 0, 4.5))
       else if (car.claim && node.watched)
         for (const o of node.claims) {
           // Somebody is stuck across this lane after all.
@@ -261,10 +306,11 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
             dz = o.z - car.z
           const forward = dx * car.tx + dz * car.tz,
             beside = Math.abs(dx * car.tz - dz * car.tx)
-          if (forward < 0 || beside > HALF + WIDTH / 2 + 0.15) continue
+          const across = o.ride.half + ride.width / 2
+          if (forward < 0 || beside > across + 0.15) continue
           // Leave room for one that will be gone by the time this car gets there.
-          const gap = forward - HALF - WIDTH / 2 - 0.5
-          if (o.v > 3 && gap / Math.max(3, car.v) > (beside + HALF + WIDTH / 2) / o.v) continue
+          const gap = forward - ride.half - o.ride.width / 2 - 0.5
+          if (o.v > 3 && gap / Math.max(3, car.v) > (beside + across) / o.v) continue
           goal = Math.min(goal, safe(gap, 0, 8, 0.1))
           grip = 11
         }
@@ -300,16 +346,10 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
     near.sort((a, b) => a.d - b.d)
     for (let i = 0; i < solids; i++) {
       const car = near[i]?.car
-      for (const [j, [from, to, wide, high]] of [
-        [-HALF + 0.04, HALF - 0.04, WIDTH - 0.06, 0.88],
-        [-1.62, 0.76, 1.62, car?.paint % 2 ? 1.36 : 1.2],
-      ].entries()) {
+      for (let j = 0; j < 2; j++) {
         const b = bodies[i * 2 + j]
-        if (!car) {
-          if (b.y > -400) b.move(0, -500, 0, 1, 1, 1)
-          continue
-        }
-        shape(b, car, from, to, wide, high)
+        if (car) shape(b, car, ...car.ride.boxes[j])
+        else if (b.y > -400) b.move(0, -500, 0, 1, 1, 1)
       }
     }
   }
@@ -337,7 +377,7 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
       const top = (d) => car.y + slope * d + high
       Object.assign(b, deck(edge(from), edge(to), top(from), top(to), high - 0.1))
     }
-    b.velocity.set(tx * car.v, slope * car.v, tz * car.v)
+    b.velocity.set(car.vx, car.vy, car.vz)
     b.spin = car.spin
     b.car = car
   }
@@ -366,7 +406,7 @@ export function traffic(city, { paints = 8, solids = 12 } = {}) {
     for (const car of cars) {
       if (car.still < 4 || car.claim || !car.ring.stops.length) continue
       const stop = car.ring.stops[car.next]
-      if (wrap(stop.s - car.s, car.ring.length) > wait + 1.5) continue
+      if (wrap(stop.s - car.s, car.ring.length) > wait(car) + 1.5) continue
       if (!stop.node.patient || stop.node.patient.still < car.still) stop.node.patient = car
     }
     const parts = Math.max(1, Math.ceil(dt / 0.034))

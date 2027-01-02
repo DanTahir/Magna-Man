@@ -4,11 +4,27 @@
 
 ![Magna-Man above New Meridian at sunset](docs/title.jpg)
 
-New Meridian, 2089. Halcyon Dynamics wants its stolen suit back. Break the squads it sends, run down the courier carrying the order, pull the city out of a blackout, and bring down the gunship waiting over Koi Court. Then the whole city is yours.
+New Meridian, 2089. Halcyon Dynamics accuses Magna-Man of stealing the Magna Gene formula. The suit is his own: he made it out of iron dust, with his own powers. Break the squads Halcyon sends, run down the courier carrying the order, pull the city out of a blackout, and bring down the gunship waiting over Koi Court. Then the whole city is yours.
 
 Magna-Man shapes iron through touch. His wrist dispensers feed an unlimited supply of dust into a tether, a blade or a burst of rounds. A line only pulls once it has hold of something solid, so there is no swinging in open air. The suit cushions landings and hits, but some of the force always gets through.
 
 ![Swinging up the opening avenue at sunset](docs/swing.jpg)
+
+## New in 0.9
+
+- **A line you control.** On a swing, hold W or Up to reel in and climb, and S or Down to let the line out and drop lower.
+- **The duelist.** A new opponent in white ceramic carries a white sword. He bats some of your iron dust away, but never all of it. He can't stop your blade, and your blade turns his aside.
+- **Falls with weight.** Mercenaries stagger from hits, then crumple, spin or get thrown, depending on what hit them and from where. They drop their weapons and fade into embers.
+- **Bigger explosions.** Wasp drones blow up when you shoot them down. WARDEN burns all the way to the ground and takes a good part of Koi Court with it.
+- **New traffic.** Four new vehicles share the streets: the Lumen city pod, the Vanta liftback, the Porter delivery van and the Goliath, a three-axle hydrogen truck. Each has its own size and weight in traffic, and you can ride on all of them.
+- **New faces.** Executives with briefcases and engineers in hi-vis jackets join the crowds.
+- **A clearer mix.** The wind is much quieter, so the score comes through at speed.
+
+![The Porter van and the Goliath truck in traffic](docs/traffic.jpg)
+
+![A duelist turning dust aside](docs/duelist.jpg)
+
+![WARDEN goes down](docs/wreck.jpg)
 
 ## New in 0.8
 
@@ -17,7 +33,7 @@ Magna-Man shapes iron through touch. His wrist dispensers feed an unlimited supp
 - **A new sword.** Three level cuts run into each other: a forehand, a backhand and a full turn on the heel. The waist leads, the arm and wrist follow, and a hit counts when the edge gets there, about a tenth of a second after the button.
 - **Real climbing.** Going straight up a wall, Magna-Man now climbs hand over hand, with the opposite knee driving up. Along a wall he still runs.
 - **Natural shooting.** Both fists come up, aim at the target and kick back with every round, while the legs keep running wherever you steer. On a line only the free hand shoots.
-- **An offline copy in parts.** The download is a ZIP with a small `Magna-Man.html` and a folder of data files, none of them over 10 MB.
+- **An offline copy in parts.** The download is a ZIP with a small `Magna-Man.html` and a folder of data files, none of them over 12 MB.
 
 ![A loop road climbing past the towers](docs/roads.jpg)
 
@@ -70,6 +86,7 @@ New Meridian has been laid out again from the ground up.
 | Mouse | Look and aim |
 | W A S D | Run and steer. Run at a wall to climb it, or along it to run sideways. |
 | Right mouse, held | Swing. Let go on the way up for a perfect release. |
+| W / S on a line | Shorten the line to rise, or lengthen it to drop. The Up and Down arrows do the same. |
 | Space | Jump, wall jump, or launch from a line |
 | F | Zip to the marked ledge, or strike the marked opponent. Tap Space on the way for a boost off the ledge. |
 | Q | Dash, on the ground or once in the air. Dash as an attack lands to dodge it and slow time. |
@@ -92,6 +109,7 @@ A standard gamepad works too: right trigger to swing, right bumper to fire, A to
 | Rifle team | Watch for the glint, then move. Close the gap, or parry a burst to send it back. |
 | Lancer | Rushes with a shock baton. Dash through the swing. |
 | Breacher | The shield stops dust from the front. Get behind him, slam, finish a combo, or tether the shield away. |
+| Duelist | His white sword stops some of your dust from the front. Close in: he can't parry a blade, and a cut as he strikes leaves him wide open. |
 | Sniper | A red line shows the aim. Move when it thickens. |
 | Wasp drone | Shoot it, or hook it. |
 | WARDEN | Four reactors keep it in the air. Wear each one down, or tear it out by hand. |
@@ -120,7 +138,7 @@ The **Blender Version** opens by default. Choose **Sculta Version** at the botto
 
 ## Showroom
 
-Select **Showroom** on the title screen to inspect the cars, the cast, the KESTREL hovercar, the WASP drone and WARDEN. Drag to turn, scroll to zoom and use the arrow keys to change models. Paint swatches appear beside the two road cars.
+Select **Showroom** on the title screen to inspect the six road vehicles, the cast, the KESTREL hovercar, the WASP drone and WARDEN. Drag to turn, scroll to zoom and use the arrow keys to change models. Paint swatches appear beside the road vehicles.
 
 The game uses a mouse and keyboard or a gamepad, and needs WebGL 2. The playable district ends at the edge indicator. The skyline beyond it is scenery.
 
@@ -160,20 +178,20 @@ The [Sculta edition](sculta/src) preserves the game scripts from [0.2](https://g
 - [Plan](src/plan.js) draws the city on a square grid and then bends it. Streets, facades, traffic, rails and water all go through the same function, so they curve together. [Lots](src/lots.js) turns each bent block into an outline, and [Ground](src/ground.js) paves the streets between them.
 - [Quarters](src/quarters.js) chooses what stands on each block. [Forms](src/forms.js) describes a tower as a stack of floor plates or a few leaning solids. The same pieces build the facade and the collision. [Motion](src/motion.js) handles boxes, rotated boxes, cylinders, leaning prisms and ramps, and runs a 120 Hz simulation that is interpolated for display.
 - [Network](src/network.js) gives every block its own floor heights. [Ribbons](src/ribbons.js) are the curved walkways between them: one list of samples drives the solid deck, the mesh and the crowds. [Walks](src/walks.js) lays them out and [Walkways](src/walkways.js) draws their rails, arches and cables.
-- [Roads](src/roads.js) lays the three raised loops out as ribbons, with ramps, columns and the street junctions where they touch down, and [Roadworks](src/roadworks.js) draws them. [Traffic](src/traffic.js) drives every car: each one follows the car in front, claims a junction before it enters, and stops for anybody in its way. [Street](src/street.js) draws the cars, and the nearest dozen are solid.
+- [Roads](src/roads.js) lays the three raised loops out as ribbons, with ramps, columns and the street junctions where they touch down, and [Roadworks](src/roadworks.js) draws them. [Traffic](src/traffic.js) drives every car: each one follows the car in front, claims a junction before it enters, and stops for anybody in its way. [Rides](src/rides.js) lists the size, axles and solid boxes of each model, and [Street](src/street.js) draws them. The nearest dozen are solid.
 - [Actors](src/actors.js) poses the suit from the physics in every frame. [Limbs](src/limbs.js) adds whole-arm and whole-leg movement on top: sword cuts, climbing and shooting, each worked back from where the hand or boot has to be.
 - [Furnish](src/furnish.js) sets out trees, cafés, lanterns, cranes and ferries. [Cascade](src/cascade.js) runs the waterfalls and [Broadcast](src/broadcast.js) draws the moving billboards.
 - [Mood](src/mood.js) holds the sun, haze and hour for every hand-written material, and renders one shadow map of the whole district at startup. [Film](src/film.js) adds contact shading, light shafts, bloom, a filmic curve and edge smoothing. Resolution adapts when frames run slow.
 - [Skylife](src/skylife.js) flies the traffic, airships and holograms. A few collision boxes follow the vehicles nearest the player.
-- [Fight](src/fight.js) runs every opponent, [Boss](src/boss.js) runs WARDEN, and [Missions](src/missions.js) runs the story, trials, cores and saved progress. [Routes](src/routes.js) lays out the trials and the courier chase. [Ghost](src/ghost.js) records the best run of each trial and flies it again.
+- [Fight](src/fight.js) runs every opponent, [Troops](src/troops.js) dresses them and moves them when they are hit or fall, [Boss](src/boss.js) runs WARDEN, and [Missions](src/missions.js) runs the story, trials, cores and saved progress. [Routes](src/routes.js) lays out the trials and the courier chase. [Ghost](src/ghost.js) records the best run of each trial and flies it again.
 - [Impact](src/impact.js) draws sparks, stone, dust, ground cracks and flashes from fixed pools, one draw call for each kind.
 - [Sound](src/sound.js) synthesises the score and effects with Web Audio.
 - [Count](src/count.js) sends page visits and game starts on the public site to GoatCounter, without cookies. The offline copy and the dev server never contact it.
-- [Skyways](src/skyways.js), [Arcades](src/arcades.js) and [Levels](src/levels.js) lay out the shopping decks, passages and lifts. [Shoppers](src/shoppers.js) reuse 48 animated rigs for the crowds.
+- [Skyways](src/skyways.js), [Arcades](src/arcades.js) and [Levels](src/levels.js) lay out the shopping decks, passages and lifts. [Shoppers](src/shoppers.js) reuse 56 animated rigs for the crowds.
 
 ## Check a change
 
-- `npm test` checks the models, the bent street plan, building forms and their collision, clearances over every walkway, street furniture, traffic lanes, the raised roads, how cars follow, queue and stop, riding on a car, sword cuts, climbing and aiming, trial gates, the canal, movement, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat, attack warnings, checkpoints, trial ghosts and mission reset.
+- `npm test` checks the models, the bent street plan, building forms and their collision, clearances over every walkway, street furniture, traffic lanes, the raised roads, how cars follow, queue and stop, riding on a car, sword cuts, climbing and aiming, trial gates, the canal, movement, pedestrian routes, lift arrivals, passage clearances, bidirectional crossings on foot and in flight, skyline collisions, swing heading, anchoring, release, chained swings, falls, combat, parries, how mercenaries fall, attack warnings, checkpoints, trial ghosts and mission reset.
 - `npm run test:browser` uses Playwright with Microsoft Edge by default. Set `BROWSER_CHANNEL` to another installed Chromium channel if needed. On a machine without a graphics card, add `SLOW=25 VIEW=480x300`. Build first to test both editions offline with networking disabled. Pass `npm run test:browser -- --live` to check the published site. Screenshots go to `test-output/`.
 - `npm run test:traversal` uses the production build. It measures frame intervals, minimum render width, top speed and tether state over a nine-second swing at 1920 × 1080. Run `npm run build` first.
 - Open the game with `#bench` on the end of the address to time full frames on your graphics card at 1080p and 1440p.

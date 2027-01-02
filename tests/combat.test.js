@@ -6,7 +6,7 @@ import { CONTACT } from '../src/limbs.js'
 import { newPlayer } from '../src/motion.js'
 import { layout } from '../src/city.js'
 
-function arena() {
+function arena(impact) {
   const actor = () => {
     const o = new Group()
     o.j = { legL: new Group(), legR: new Group(), foreR: new Group(), foreL: new Group(), sword: new Group() }
@@ -14,7 +14,7 @@ function arena() {
     return o
   }
   const quiet = () => {}
-  const fight = combat(new Group(), { actor }, layout().boxes, { burst: quiet }, quiet, quiet)
+  const fight = combat(new Group(), { actor }, layout().boxes, { burst: quiet, impact }, quiet, quiet)
   const a = newPlayer(),
     k = { yaw: 0, fire: false, blade: false },
     hero = actor()
@@ -171,4 +171,89 @@ test('a squad crowding one corner spreads out', () => {
     frame()
   }
   for (const e of pack) for (const o of pack) if (e !== o) assert.ok(e.point.distanceTo(o.point) > 1)
+})
+
+test('a duelist bats some dust away but not all of it, and none from behind', () => {
+  // Rounds at the rate the suit fires them, for eight seconds.
+  const fire = (from) => {
+    const { a, frame, fight } = arena()
+    frame()
+    fight.clear()
+    const e = fight.spawn('duelist', 0, 100, -12, { area: { x: 0, z: -12, half: 0, depth: 0 } })
+    let hits = 0,
+      shots = 0
+    a.p.set(0, 101, 0)
+    for (let i = 0; i < 480; i++) {
+      a.hp = 100
+      a.p.set(0, 101, 0)
+      e.cool = 99
+      e.stagger = 0
+      e.hp = e.max
+      e.point.set(0, 101, -12)
+      e.obj.rotation.y = Math.PI
+      frame()
+      if (i % 8) continue
+      shots++
+      e.obj.rotation.y = Math.PI
+      fight.hit(e, 1, new Vector3(0, 0, from))
+      if (e.hp < e.max) hits++
+    }
+    return hits / shots
+  }
+  const front = fire(-1)
+  assert.ok(front > 0.3 && front < 0.75, 'got through: ' + front)
+  assert.equal(fire(1), 1)
+})
+
+test('no white sword stops a blade, and the blade turns his strike aside', () => {
+  const { a, k, frame, fight } = arena()
+  frame()
+  const face = () => {
+    fight.clear()
+    const e = fight.spawn('duelist', 0, 100, -12, { area: { x: 0, z: -12, half: 0, depth: 0 } })
+    e.alert = 4
+    e.obj.rotation.y = Math.PI
+    a.p.copy(e.point).z += 1.8
+    a.hp = 100
+    a.grace = 0
+    a.blade = 0
+    return e
+  }
+  for (let round = 0; round < 12; round++) {
+    const e = face()
+    k.blade = true
+    for (let i = 0; i < 16 && e.hp === e.max; i++) {
+      frame()
+      k.blade = false
+      a.blade = Math.max(0, a.blade - 1 / 60)
+    }
+    assert.ok(e.hp < e.max, 'he stopped a cut')
+  }
+  // Left alone, his cut hurts. With the blade out in front, it bounces off and leaves him open.
+  for (const guarded of [false, true]) {
+    const e = face()
+    e.cool = 0
+    k.yaw = 0
+    k.blade = false
+    for (let i = 0; i < 150 && a.hp === 100 && e.stagger <= 0; i++) {
+      a.p.set(0, e.point.y, e.point.z + 1.8)
+      a.v.set(0, 0, 0)
+      a.blade = guarded ? 0.2 : 0
+      frame()
+    }
+    if (guarded) assert.ok(a.hp === 100 && e.stagger > 0.9, 'his strike came through')
+    else assert.ok(a.hp < 100, 'he never struck')
+  }
+})
+
+test('a drone goes up in an explosion when it is shot down', () => {
+  const blasts = []
+  const { frame, fight } = arena({ explode: (p, size) => blasts.push(size), flash() {} })
+  frame()
+  fight.clear()
+  const e = fight.spawn('drone', 0, 110, -12, { area: { x: 0, z: -12, half: 4, depth: 4 } })
+  fight.hit(e, e.max, new Vector3(0, 0, -1))
+  assert.ok(blasts.length === 1 && blasts[0] > 1)
+  for (let i = 0; i < 120; i++) frame()
+  assert.ok(!fight.foes?.includes(e) && !e.obj.visible)
 })

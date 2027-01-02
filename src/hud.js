@@ -29,7 +29,7 @@ export function display() {
   // The markup is shared with the Sculta edition, so additions happen here.
   $('mission').insertAdjacentHTML('beforebegin', '<span id="chapter"></span><br>')
   $('tips').innerHTML =
-    'Hold <kbd>RMB</kbd> to swing, let go on the way up &nbsp; · &nbsp; <kbd>F</kbd> zip to a ledge &nbsp; · &nbsp; <kbd>Q</kbd> dash &nbsp; · &nbsp; <kbd>E</kbd> sword'
+    'Hold <kbd>RMB</kbd> to swing, let go on the way up &nbsp; · &nbsp; <kbd>W</kbd> <kbd>S</kbd> line shorter, longer &nbsp; · &nbsp; <kbd>F</kbd> zip to a ledge &nbsp; · &nbsp; <kbd>Q</kbd> dash &nbsp; · &nbsp; <kbd>E</kbd> sword'
   const tip = $('tips').innerHTML
   const wounds = []
   const last = {}

@@ -1,5 +1,8 @@
 // Everything heard in the game is synthesised here: no samples, no downloads.
 // Three buses feed one limiter. A generated impulse gives the streets their size.
+// The score sits in front. The wind only says how fast he is going.
+const SCORE = 0.78,
+  GALE = 0.1
 const midi = (n) => 440 * 2 ** ((n - 69) / 12)
 
 export function soundtrack(settings) {
@@ -99,7 +102,7 @@ export function soundtrack(settings) {
     limiter.master.gain.setTargetAtTime(active ? 0.85 : 0, t, 0.03)
     sfx.gain.setTargetAtTime(settings.effects, t, 0.03)
     air.gain.setTargetAtTime(settings.effects * 0.8, t, 0.03)
-    music.gain.setTargetAtTime(settings.music * 0.62, t, 0.03)
+    music.gain.setTargetAtTime(settings.music * SCORE, t, 0.03)
   }
 
   function out(gain, pan, wet) {
@@ -280,6 +283,57 @@ export function soundtrack(settings) {
       hiss(o, { type: 'lowpass', from: 3600, to: 70, time: 1.3, gain: 0.85, buffer: brown })
       hiss(o, { type: 'lowpass', from: 6000, to: 200, time: 0.35, gain: 0.5 })
     },
+    // A drone's battery and rotors going up: short, sharp, then bits of it landing.
+    burst(o) {
+      const v = vary(0.12)
+      hiss(o, { type: 'highpass', from: 1800, time: 0.07, gain: 0.5 })
+      tone(o, { from: 190 * v, to: 26, time: 0.6, gain: 0.85 })
+      hiss(o, { type: 'lowpass', from: 4800, to: 110, time: 0.8, gain: 0.8, buffer: brown })
+      hiss(o, { type: 'lowpass', from: 5200 * v, to: 260, time: 0.3, gain: 0.5 })
+      for (let i = 0; i < 4; i++)
+        tone(o, {
+          type: 'triangle',
+          from: 900 + Math.random() * 1700,
+          time: 0.12,
+          gain: 0.035,
+          ring: 2,
+          delay: 0.34 + i * 0.13 * (0.6 + Math.random()),
+        })
+    },
+    // A gunship hitting the ground: two hits close together, then a long rolling tail.
+    wreck(o) {
+      hiss(o, { type: 'highpass', from: 1300, time: 0.16, gain: 0.7 })
+      for (const delay of [0, 0.17]) {
+        tone(o, { from: 120, to: 15, time: 2.4, gain: 1, delay })
+        hiss(o, { type: 'lowpass', from: 5200, to: 130, time: 0.9, gain: 0.7, delay })
+      }
+      tone(o, { type: 'triangle', from: 58, to: 21, time: 3.4, gain: 0.6, delay: 0.1, attack: 0.03 })
+      hiss(o, { type: 'lowpass', from: 2100, to: 42, time: 4.6, gain: 1.5, buffer: brown, attack: 0.05 })
+      hiss(o, { from: 2600, to: 480, time: 2.6, gain: 0.16, delay: 0.5, attack: 0.3, q: 0.6 })
+    },
+    thud(o) {
+      tone(o, { from: 104 * vary(), to: 36, time: 0.16, gain: 0.5 })
+      hiss(o, { type: 'lowpass', from: 900, to: 140, time: 0.15, gain: 0.34 })
+    },
+    clatter(o) {
+      for (const delay of [0, 0.055 + Math.random() * 0.04])
+        tone(o, {
+          type: 'triangle',
+          from: 760 * vary(0.3),
+          to: 520,
+          time: 0.11,
+          gain: 0.07,
+          ring: 2.4,
+          delay,
+        })
+      hiss(o, { from: 2600 * vary(0.2), to: 1200, time: 0.07, gain: 0.13 })
+    },
+    // Dust turned aside by a ceramic edge.
+    glance(o) {
+      const v = vary(0.1)
+      tone(o, { type: 'triangle', from: 3150 * v, to: 2980 * v, time: 0.42, gain: 0.13, ring: 1.45 })
+      hiss(o, { type: 'highpass', from: 5600, time: 0.05, gain: 0.22 })
+    },
     thunder(o) {
       hiss(o, {
         type: 'lowpass',
@@ -345,6 +399,9 @@ export function soundtrack(settings) {
   const roomy = new Set([
     'slam',
     'boom',
+    'burst',
+    'wreck',
+    'glance',
     'crack',
     'shot',
     'parry',
@@ -491,7 +548,7 @@ export function soundtrack(settings) {
     energy += (Math.max(0.12, Math.min(1, speed / 36), combat * 0.85) - energy) * 0.012
     heat += (combat - heat) * 0.03
     dark = night
-    wind.setTargetAtTime(Math.min(0.62, speed ** 2 * 0.00034), t, 0.09)
+    wind.setTargetAtTime(Math.min(GALE, speed ** 2 * 0.000058), t, 0.09)
     windTone.setTargetAtTime(300 + speed * 24, t, 0.12)
     hum.setTargetAtTime(0.34 * Math.exp(-Math.max(0, height) / 80) + 0.07, t, 0.4)
     rain.setTargetAtTime((inside ? 0.008 : 0.024) + 0.05 * storm, t, 0.3)
@@ -500,7 +557,7 @@ export function soundtrack(settings) {
     // Slow motion pulls the score underwater, and a heavy hit punches a hole in it.
     if (hit) ducked = Math.min(ducked, 0.4)
     ducked += ((slow ? 0.28 : 1) - ducked) * 0.16
-    music.gain.setTargetAtTime(settings.music * 0.62 * ducked, t, 0.05)
+    music.gain.setTargetAtTime(settings.music * SCORE * ducked, t, 0.05)
     if (run > 3) {
       step += run * 0.0167
       if (step > 2.7) {

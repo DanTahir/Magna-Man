@@ -87,7 +87,12 @@ export function game(
   let flurry = 0,
     lastHit = -9,
     drift = 0,
-    outcome = null
+    outcome = null,
+    // Slow motion for the view only, without the cold tint of a dodge.
+    savour = false
+  // Firelight of the last explosion. It borrows the lamp of the suit's own glow.
+  const flare = { p: new V(), reach: 0, life: 0, span: 1 }
+  const ignite = (p, reach, span) => Object.assign(flare, { reach, span, life: span }).p.copy(p)
   const before = new V(),
     swayed = new V(),
     // The last quiet place the suit stood on, and which way it faced.
@@ -153,6 +158,12 @@ export function game(
           blade: 'Cut down',
         }[how] ?? 'Takedown'
       award(a.ground ? label : 'Air ' + label.toLowerCase(), e.rules.points)
+      if (e.type === 'drone') {
+        const near = 1 / (1 + (e.point.distanceTo(a.p) / 14) ** 2)
+        ignite(e.point, 20, 0.42)
+        shake = Math.max(shake, 0.75 * near)
+        rumble(0.7 * near, 0.5 * near, 170)
+      }
       a.hp = Math.min(100, a.hp + 6)
       if (
         !fight.foes.some((o) => o.hp > 0 && o.type !== 'core' && o.point.distanceTo(a.p) < 60) &&
@@ -164,6 +175,7 @@ export function game(
       if (near.dodge > 0) return
       near.dodge = 0.8
       slow = 0.75
+      savour = false
       audio.sound('sense')
       rumble(0, 0.7, 160)
       award('Perfect dodge', 120)
@@ -189,10 +201,23 @@ export function game(
       rumble(1, 1, 420)
       award(name === 'core' ? 'Reactor torn out' : 'WARDEN down', name === 'core' ? 700 : 2500)
     }
+    if (name === 'deflect') {
+      shake = Math.max(shake, 0.12)
+      rumble(0, 0.25, 40)
+    }
     if (name === 'wreck') {
-      shake = 1.4
-      displace(boss.position, 0.05)
-      rumble(1, 1, 800)
+      // One bright frame, then time runs slow while the fireball opens.
+      stop = 0.09
+      slow = 1.2
+      savour = true
+      shake = 2
+      mood.flash.value = 0.4
+      ignite(boss.position, 95, 2.6)
+      const at = boss.position.clone()
+      displace(at, 0.075)
+      ring(at, 0xffb070, 30, 0.9)
+      ring(at, 0xffe8cc, 17, 0.55)
+      rumble(1, 1, 1400)
     }
     quests.event(name, info)
   }
@@ -237,6 +262,8 @@ export function game(
     zoom = 61
     swayed.set(0, 0, 0)
     impact.clear()
+    flare.life = 0
+    savour = false
     spectre.hide()
     if (post) post.params.ripple.value.w = 0
     Object.assign(style, { score: 0, chain: 0, heat: 0, mult: 1, idle: 0 })
@@ -527,6 +554,15 @@ export function game(
       blade ? hero.j.sword.localToWorld(new V(0, 0, -0.59)) : a.fire ? wrist(hero, a.arm ?? 1) : from
     )
     glint.intensity = blade ? 1.6 : a.fire ? (2.25 * a.fire) / 0.126 : line ? 0.18 : 0
+    flare.life -= dt
+    const burning = flare.life > 0
+    glint.distance = burning ? flare.reach : 3.8
+    glint.color.setHex(burning ? 0xff9440 : 0xff0f32)
+    if (burning) {
+      glint.position.copy(flare.p)
+      glint.intensity =
+        flare.reach ** 2 * 0.5 * (flare.life / flare.span) ** 1.6 * (0.8 + 0.2 * Math.sin(elapsed * 47))
+    }
     shadow.position.set(a.p.x, floor + 0.035, a.p.z)
     shadow.material.opacity = clamp(0.61 - (a.p.y - floor) * 0.046, 0, 0.6)
 
@@ -578,14 +614,14 @@ export function game(
       combat: boss.active ? 1 : quiet < 4 && (engaged || quiet > 0) && fight.foes.length ? 0.7 : 0,
       night: mood.night.value,
       storm: quests.storm,
-      slow: slow > 0,
+      slow: slow > 0 && !savour,
       hit: stop > 0.03,
       inside: route?.label === 'PASSAGE',
       run: a.ground || a.wall ? speed : 0,
     })
     if (post) {
       const { sense, hurt } = post.params
-      sense.value = T.MathUtils.damp(sense.value, slow > 0 ? 1 : 0, 9, real)
+      sense.value = T.MathUtils.damp(sense.value, slow > 0 && !savour ? 1 : 0, 9, real)
       hurt.value = T.MathUtils.damp(hurt.value, clamp(1 - a.hp / 38, 0, 1), 4, real)
     }
 

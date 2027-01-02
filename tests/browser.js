@@ -52,7 +52,9 @@ try {
   await page.screenshot({ path: 'test-output/title.png' })
   await page.click('#showroom')
   assert.equal(await page.textContent('#modelName'), 'APEX R')
-  for (const subject of ['car', 'touring', 'hero', 'merc', 'courier', 'local', 'kestrel', 'wasp', 'warden']) {
+  const exhibits =
+    'car touring lumen vanta porter goliath hero merc duelist courier local executive engineer kestrel wasp warden'
+  for (const subject of exhibits.split(' ')) {
     await page.waitForTimeout(200)
     await page.screenshot({ path: 'test-output/' + subject + '.png' })
     if (subject === 'car') {
@@ -66,8 +68,9 @@ try {
     }
     await page.click('#nextModel')
   }
-  await page.click('#nextModel')
-  await page.click('#nextModel')
+  // Past the six vehicles and on to the suit.
+  for (let i = 0; i < 6; i++) await page.click('#nextModel')
+  assert.equal(await page.textContent('#modelName'), 'MAGNA-MAN')
   assert(await page.isHidden('#finishes'))
   await page.mouse.move(850, 410)
   await page.mouse.wheel(0, -625)

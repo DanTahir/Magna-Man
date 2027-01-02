@@ -1,11 +1,8 @@
 import * as T from 'three'
 import { maxWalkers, shoppers } from './shoppers.js'
-import { hubs, hubTransform } from './fleet.js'
+import { caliper, hubs, hubTransform, open } from './fleet.js'
+import { rides } from './rides.js'
 import { traffic } from './traffic.js'
-
-export function displayCar(models, gt, color) {
-  return models.fleet.display(gt, color)
-}
 
 function pool(scene, geometry, material, count) {
   const mesh = new T.InstancedMesh(geometry, material, count)
@@ -21,20 +18,31 @@ export function streets(scene, models, city) {
   const { geometry, metal } = models.fleet
   const sim = (city.traffic = traffic(city, { paints: colors.length }))
   const fleet = (name) => pool(scene, geometry[name], metal, 192)
-  const modelsByRange = ['Apex', 'Nova'].map((name) => ({
-    close: fleet(name),
-    glass: pool(scene, models.fleet.windows[name], models.fleet.tint, 48),
-    distance: fleet(name + 'LOD'),
-    wheel: fleet(name + 'Wheel'),
+  const spokes = pool(scene, geometry.WheelLOD, metal, 400),
+    discs = pool(scene, geometry.DiscLOD, metal, 400),
+    disc = fleet('DiscWheel')
+  // One turn of a wheel, in steps too small to see.
+  const turns = 90
+  const kits = rides.map((ride) => ({
+    close: fleet(ride.name),
+    glass: open(ride) && pool(scene, models.fleet.windows[ride.name], models.fleet.tint, 48),
+    distance: fleet(ride.name + 'LOD'),
+    wheel: open(ride) ? fleet(ride.name + 'Wheel') : disc,
+    rim: open(ride) ? spokes : discs,
+    rolled: hubs(ride).map(([s, k]) =>
+      Array.from({ length: turns }, (_, i) => hubTransform(ride, s, k, (i / turns) * Math.PI * 2))
+    ),
+    calipers: open(ride) && hubs(ride).map(([s, k]) => hubTransform(ride, s, k, caliper(s, k))),
+    lights: [-1, 1].map((s) => new T.Matrix4().makeTranslation(s * ride.lamp, 0.028, -ride.half - 3.06)),
+    rear: new T.Matrix4().makeTranslation(0, 0.029, ride.half + 0.1),
+    shadow: new T.Matrix4().makeScale(ride.width / 2.14, 1, ride.length / 4.86).setPosition(0, 0.026, 0),
   }))
-  const brakes = fleet('Brake'),
-    rims = pool(scene, geometry.WheelLOD, metal, 400)
+  const brakes = fleet('Brake')
   const distantWheel = new T.CylinderGeometry(0.38, 0.38, 0.254, 12).rotateZ(Math.PI / 2)
   const tires = pool(scene, distantWheel, new T.MeshStandardMaterial({ color: 0x14151c }), 800)
   const fleets = [
-    ...modelsByRange.flatMap((f) => [f.close, f.glass, f.distance, f.wheel]),
+    ...new Set(kits.flatMap((f) => [f.close, f.glass, f.distance, f.wheel, f.rim]).filter(Boolean)),
     brakes,
-    rims,
     tires,
   ]
   const footprint = new T.PlaneGeometry(3.09, 5.98).rotateX(-Math.PI / 2)
@@ -106,16 +114,7 @@ export function streets(scene, models, city) {
   const frustum = new T.Frustum(),
     vp = new T.Matrix4(),
     sphere = new T.Sphere(center, 3.5)
-  const temp = new T.Matrix4(),
-    lightOffset = [-1, 1].map((s) => new T.Matrix4().makeTranslation(s * 0.624, 0.028, -5.49)),
-    rearOffset = new T.Matrix4().makeTranslation(0, 0.029, 2.53),
-    fixed = hubs.map(([s, end]) => hubTransform(s, end, s === end ? Math.PI : 0)),
-    flat = new T.Matrix4().makeTranslation(0, 0.026, 0),
-    // One turn of a wheel, in steps too small to see.
-    turns = 90,
-    rolled = hubs.map(([s, end]) =>
-      Array.from({ length: turns }, (_, i) => hubTransform(s, end, (i / turns) * Math.PI * 2))
-    )
+  const temp = new T.Matrix4()
   const put = (mesh, m) => {
     if (mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, m)
   }
@@ -126,28 +125,28 @@ export function streets(scene, models, city) {
     for (const mesh of fleets) mesh.count = 0
     for (const car of sim.cars) {
       center.set(car.x, car.y, car.z)
-      const dist = center.distanceToSquared(camera.position)
+      const dist = center.distanceToSquared(camera.position),
+        kit = kits[car.ride.index]
+      sphere.radius = car.ride.half + 1.1
       if (dist > 137 ** 2 || !frustum.intersectsSphere(sphere)) continue
       // The bonnet points down the local -z axis.
       along.set(-car.tx, -car.slope, -car.tz).normalize()
       across.set(along.z, 0, -along.x).normalize()
       matrix.makeBasis(across, up.crossVectors(along, across), along).setPosition(center)
-      const kit = modelsByRange[car.paint % 2]
       const body = dist < 19 ** 2 ? kit.close : kit.distance
       if (body.count < body.instanceMatrix.count) body.setColorAt(body.count, paintColors[car.paint])
       put(body, matrix)
-      if (body === kit.close) put(kit.glass, matrix)
-      const rolling = dist < 15 ** 2 ? kit.wheel : dist < 47 ** 2 ? rims : tires
-      const turn = Math.floor(((car.roll / 0.38 / (Math.PI * 2)) % 1) * turns)
-      for (let j = 0; j < 4; j++) {
-        put(rolling, temp.multiplyMatrices(matrix, rolled[j][turn]))
-        if (dist < 15 ** 2) put(brakes, temp.multiplyMatrices(matrix, fixed[j]))
-      }
+      if (kit.glass && body === kit.close) put(kit.glass, matrix)
+      const rolling = dist < 15 ** 2 ? kit.wheel : dist < 47 ** 2 ? kit.rim : tires
+      const turn = Math.floor(((car.roll / car.ride.wheel / (Math.PI * 2)) % 1) * turns)
+      for (const wheel of kit.rolled) put(rolling, temp.multiplyMatrices(matrix, wheel[turn]))
+      if (kit.calipers && dist < 15 ** 2)
+        for (const m of kit.calipers) put(brakes, temp.multiplyMatrices(matrix, m))
       // Tail lights flare when the driver is on the brakes.
-      temp.multiplyMatrices(matrix, rearOffset)
+      temp.multiplyMatrices(matrix, kit.rear)
       for (let k = car.brake > 0.3 ? 3 : 1; k > 0; k--) put(brakeLights, temp)
-      put(shadows, temp.multiplyMatrices(matrix, flat))
-      for (const offset of lightOffset) put(lights, temp.multiplyMatrices(matrix, offset))
+      put(shadows, temp.multiplyMatrices(matrix, kit.shadow))
+      for (const offset of kit.lights) put(lights, temp.multiplyMatrices(matrix, offset))
     }
     for (const mesh of [...fleets, brakeLights, shadows, lights]) {
       if (!mesh.count) continue

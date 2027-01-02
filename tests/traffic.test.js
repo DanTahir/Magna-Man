@@ -4,7 +4,8 @@ import { Vector3 } from 'three'
 import { layout } from '../src/city.js'
 import { advance, carry, newPlayer, perch, STEP } from '../src/motion.js'
 import { centre, lane } from '../src/plan.js'
-import { LENGTH, WIDTH, traffic } from '../src/traffic.js'
+import { rides } from '../src/rides.js'
+import { traffic } from '../src/traffic.js'
 import { round } from './helpers.js'
 
 const frame = 1 / 60
@@ -12,7 +13,7 @@ const frame = 1 / 60
 function overlap(a, b) {
   const dx = b.x - a.x,
     dz = b.z - a.z
-  if (dx * dx + dz * dz > 29 || Math.abs(a.y - b.y) > 1.5) return 0
+  if (Math.hypot(dx, dz) > a.ride.half + b.ride.half + 0.6 || Math.abs(a.y - b.y) > 2.2) return 0
   let best = Infinity
   for (const c of [a, b])
     for (const [ux, uz] of [
@@ -20,7 +21,7 @@ function overlap(a, b) {
       [c.tz, -c.tx],
     ]) {
       const reach = (o) =>
-        (Math.abs(o.tx * ux + o.tz * uz) * LENGTH) / 2 + (Math.abs(o.tz * ux - o.tx * uz) * WIDTH) / 2
+        Math.abs(o.tx * ux + o.tz * uz) * o.ride.half + (Math.abs(o.tz * ux - o.tx * uz) * o.ride.width) / 2
       best = Math.min(best, reach(a) + reach(b) - Math.abs(dx * ux + dz * uz))
     }
   return best
@@ -79,7 +80,9 @@ test('traffic stops short of somebody in the road, and drives on once they leave
       who = stand(across, line, t, side)
     // Arrive where no car happens to be.
     who.p.y = 30
-    let waited = 0
+    let waited = 0,
+      slow = 0,
+      total = 0
     for (let i = 0; i < 60 * 44; i++) {
       const free = sim.cars.every((c) => Math.hypot(c.x - who.p.x, c.z - who.p.z) > 9)
       if (who.p.y > 20 && i < 60 * 20 && free) who.p.y = 1
@@ -89,16 +92,24 @@ test('traffic stops short of somebody in the road, and drives on once they leave
         for (const car of sim.cars) {
           const [f, l] = local(car, who.p)
           assert.ok(
-            car.y > 2 || Math.abs(f) > LENGTH / 2 + 0.05 || Math.abs(l) > WIDTH / 2 + 0.05,
+            car.y > 2 || Math.abs(f) > car.ride.half + 0.05 || Math.abs(l) > car.ride.width / 2 + 0.05,
             name + ': run over at ' + round(car)
           )
           if (car.held > 1) waited++
         }
-      if (i % 12 === 0) check(sim.cars, who.p)
+      if (i % 12) continue
+      const near = check(sim.cars, who.p)
+      if (i < 60 * 40) continue
+      // By now only a few still ease off to fall back into step.
+      total += near.length
+      slow += near.filter((c) => c.v < 6).length
+      assert.ok(
+        near.every((c) => c.still < 4),
+        name + ': still standing'
+      )
     }
     assert.ok(waited > 60, name + ': nobody had to wait')
-    const near = check(sim.cars, who.p)
-    assert.ok(near.filter((c) => c.v < 6).length <= near.length * 0.05, name + ': still jammed')
+    assert.ok(slow <= total * 0.05, name + ': still jammed')
   }
 })
 
@@ -117,7 +128,9 @@ test('a car is solid: run into its side, land on its roof and ride along', () =>
       each?.(i)
     }
   }
-  const pick = sim.cars.find((c) => !c.ring.across && c.ring.line === 0 && Math.abs(c.z) < 90 && c.paint % 2)
+  const pick = sim.cars.find(
+    (c) => !c.ring.across && c.ring.line === 0 && Math.abs(c.z) < 90 && c.ride.name === 'Nova'
+  )
   // Drop onto the roof of a moving car.
   a.p.set(pick.x + pick.tx * 1.5, 3.4, pick.z + pick.tz * 1.5)
   a.v.set(pick.tx * pick.v, 0, pick.tz * pick.v)
@@ -151,7 +164,50 @@ test('a car is solid: run into its side, land on its roof and ride along', () =>
     const [f, l] = local(pick, a.p)
     if (Math.abs(f) < 2) closest = Math.min(closest, Math.abs(l))
   })
-  assert.ok(closest < 1.7 && closest > WIDTH / 2 + 0.2, 'walked through the door: ' + closest)
+  assert.ok(closest < 1.7 && closest > pick.ride.width / 2 + 0.2, 'walked through the door: ' + closest)
+})
+
+test('every model drives in the city, and trucks keep to the outer lanes', () => {
+  const { cars } = traffic(layout())
+  for (const ride of rides) {
+    const mine = cars.filter((c) => c.ride === ride)
+    assert.ok(mine.length > cars.length * 0.03, ride.name + ' is missing')
+    // Ramps of the raised roads hang low over some lanes. Tall vehicles stay out of those.
+    assert.ok(mine.every((c) => ride.roof + 0.1 < c.ring.room))
+    if (ride.slow) assert.ok(mine.every((c) => c.ring.road || Math.abs(c.ring.side) > 3))
+    // The solid boxes stay inside the vehicle.
+    for (const [from, to, wide, high] of ride.boxes)
+      assert.ok(-ride.half <= from && to <= ride.half && wide <= ride.width && high < 3)
+  }
+})
+
+test('a van and a truck can be stood on, and stop for somebody in front', () => {
+  for (const name of ['Porter', 'Goliath']) {
+    const city = layout(),
+      sim = traffic(city),
+      a = newPlayer(),
+      keys = { yaw: 0, pitch: 0, x: 0, z: 0 }
+    const pick = sim.cars.find(
+      (c) => c.ride.name === name && !c.ring.road && Math.abs(c.x) < 130 && Math.abs(c.z) < 130
+    )
+    a.p.set(pick.x, pick.ride.roof + 2, pick.z)
+    a.v.set(pick.tx * pick.v, 0, pick.tz * pick.v)
+    a.ground = false
+    for (let i = 0; i < 150; i++) {
+      sim.step(frame, a.p, [{ p: a.p, v: a.v }])
+      for (let k = 0; k < 2; k++) {
+        advance(a, keys, city.boxes, STEP)
+        carry(a, city.boxes, STEP)
+      }
+    }
+    assert.ok(a.ground && Math.abs(a.p.y - 1 - pick.ride.roof) < 0.15, name + ' roof at ' + round(a.p))
+    assert.ok(pick.v > 7)
+    const ahead = pick.ring.at(pick.s + 30, {}),
+      who = { p: new Vector3(ahead.x, 1, ahead.z), v: new Vector3() }
+    for (let i = 0; i < 300; i++) sim.step(frame, who.p, [who])
+    const [f] = local(pick, who.p)
+    assert.ok(pick.v < 0.1 && f > pick.ride.half + 0.3, name + ' did not stop')
+  }
 })
 
 test('a zip line never fixes to a street car', () => {

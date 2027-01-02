@@ -11,8 +11,11 @@ const coats = [
   0x1d3948, 0xbc4936, 0xe6bc87, 0x8b964f, 0x3f7189, 0x68547b, 0x532637, 0xde6a37, 0x407f72, 0xd7cfd1,
   0x293047, 0xc68f2c, 0x74736e, 0xbe3866, 0x354977, 0x128e9a,
 ]
-const perKind = 24
-export const maxWalkers = 2 * perKind
+// Who walks the city, and the share of each. Below its own number starts the next kind.
+const people = { engineer: 0.22, courier: 0.5, executive: 0.72, local: 1 }
+const kinds = Object.keys(people)
+const perKind = 14
+export const maxWalkers = kinds.length * perKind
 const range = 88
 
 const smooth = (p) => p * p * (3 - 2 * p)
@@ -151,7 +154,8 @@ export function shopperRoutes(city) {
     return (sample) => {
       const coat = coats[Math.floor(draw() * coats.length)]
       const variant = Math.floor(draw() * 6)
-      const kind = draw() > 0.5 ? 'local' : 'courier'
+      const lot = draw(),
+        kind = kinds.find((k) => lot <= people[k])
       const height = 0.937 + draw() * 0.119
       const phase = draw() * 2 * Math.PI
       walkers.push({
@@ -325,7 +329,7 @@ export function shoppers(scene, models, city) {
   const walls = city?.walls ?? city?.towers
   const visible = []
   const rigs = {}
-  for (const kind of ['local', 'courier']) {
+  for (const kind of kinds) {
     rigs[kind] = Array.from({ length: perKind }, () => {
       const obj = models.actor(kind)
       obj.visible = false
@@ -358,7 +362,7 @@ export function shoppers(scene, models, city) {
       }
     }
     visible.sort((a, b) => a.dist - b.dist)
-    const counts = { courier: 0, local: 0 }
+    const counts = Object.fromEntries(kinds.map((kind) => [kind, 0]))
     shadows.count = 0
     for (const p of visible) {
       if (counts[p.kind] === perKind) continue
@@ -369,7 +373,7 @@ export function shoppers(scene, models, city) {
       matrix.makeRotationY(p.yaw).setPosition(p.position.x, p.position.y + 0.017, p.position.z)
       shadows.setMatrixAt(shadows.count++, matrix)
     }
-    for (const kind of ['local', 'courier']) {
+    for (const kind of kinds) {
       for (let i = counts[kind]; i < perKind; i++) rigs[kind][i].visible = false
     }
     if (shadows.count) shadows.instanceMatrix.needsUpdate = true

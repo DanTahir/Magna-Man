@@ -75,9 +75,10 @@ async function boot() {
   const traffic = streets(world, models, city)
   const audio = soundtrack(settings)
   $('bindings').innerHTML = [
-    ['Move', 'W A S D'],
+    ['Move', 'W A S D, arrows'],
     ['Look and aim', 'Mouse'],
     ['Swing, hold', 'Right mouse'],
+    ['Shorten, lengthen the line', 'W S'],
     ['Jump, launch', 'Space'],
     ['Zip to a ledge or enemy', 'F'],
     ['Dash, dodge', 'Q'],
@@ -365,8 +366,9 @@ async function boot() {
     k.zip = true
   }
   function movement() {
-    k.x = Number(pressed.has('KeyD')) - Number(pressed.has('KeyA'))
-    k.z = Number(pressed.has('KeyW')) - Number(pressed.has('KeyS'))
+    const on = (...codes) => Number(codes.some((code) => pressed.has(code)))
+    k.x = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft')
+    k.z = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown')
     k.dive = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
     k.blade = pressed.has('KeyE')
   }
@@ -526,6 +528,8 @@ async function boot() {
       renderer,
       city,
       post,
+      // Lets a free camera see the traffic and the crowd too.
+      streets: traffic,
       get state() {
         return state
       },

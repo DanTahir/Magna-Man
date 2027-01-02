@@ -96,7 +96,7 @@ export const cuts = [
   },
 ]
 // A smooth curve through rows of [time, ...values].
-function sample(keys, t) {
+export function sample(keys, t) {
   const n = keys.length - 1
   if (t <= keys[0][0]) return keys[0].slice(1)
   if (t >= keys[n][0]) return keys[n].slice(1)

@@ -149,7 +149,14 @@ export function filament(scene) {
 
 // A short ribbon follows the two edges of the actual blade. Previous samples
 // stay in world space while the weapon moves, then fade as the dust disperses.
-export function bladeTrace(scene) {
+export function bladeTrace(
+  scene,
+  [body, glow, heart] = [
+    [1.72, 0.015, 0.071],
+    [0, 0.15, 0.11],
+    [0.16, 0.63],
+  ]
+) {
   // A frame's worth of a fast cut is a wide angle, so draw a curve through them.
   const samples = [],
     fine = 5,
@@ -165,6 +172,11 @@ export function bladeTrace(scene) {
   const trail = new T.Mesh(
     strip,
     new T.ShaderMaterial({
+      uniforms: {
+        body: { value: new V(...body) },
+        glow: { value: new V(...glow) },
+        heart: { value: new T.Vector2(...heart) },
+      },
       transparent: true,
       depthWrite: false,
       side: T.DoubleSide,
@@ -172,9 +184,9 @@ export function bladeTrace(scene) {
       vertexShader: `attribute float age; varying vec2 coord;void main(){
       coord=vec2(float(gl_VertexID%2),age);
       gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 coord;void main(){
+      fragmentShader: `varying vec2 coord;uniform vec3 body,glow;uniform vec2 heart;void main(){
       float edge=pow(clamp(coord.x,0.,1.),7.);
-      gl_FragColor=vec4(1.72,.015+.15*edge,.071+.11*edge,(.16*coord.x+.63*edge)*pow(clamp(1.-coord.y,0.,1.),2.));
+      gl_FragColor=vec4(body+glow*edge,(heart.x*coord.x+heart.y*edge)*pow(clamp(1.-coord.y,0.,1.),2.));
     }`,
     })
   )

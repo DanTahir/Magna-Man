@@ -78,6 +78,41 @@ lips = paint("a2483e", 0.53, 0.0, -2.0)
 hair = paint("341d24", 0.56, 0.0, -3.0)
 patch = paint("822426", 0.42, 0.3)
 gloss = paint("15131e", 0.21, 0.35)
+signal = paint("ff6a14", 0.6)
+tape = paint("dfe8d2", 0.3, 0.15)
+helmet = paint("f3bd22", 0.36, 0.1)
+lamp = paint("fff1cf", 0.25, 0.1, light=3.0)
+glove = paint("333a43", 0.8)
+charcoal = paint("1d2028", 0.82)
+velvet = paint("0f1016", 0.9)
+
+# One sleeve from cuff to shoulder: height, half width, half depth, offset, forward.
+SLEEVE = [
+    (855, 43, 56, 39, 18),
+    (896, 45, 58, 42, 17),
+    (920, 56, 64, 41, 13),
+    (951, 57, 64, 40, 10),
+    (996, 58, 70, 39, 3),
+    (1041, 61, 75, 37, 0),
+    (1070, 62, 74, 36, -6),
+    (1098, 63, 75, 32, -12),
+    (1117, 61, 71, 32, -13),
+    (1145, 60, 69, 29, -17),
+    (1179, 62, 75, 27, -13),
+    (1236, 66, 79, 23, -3),
+    (1286, 73, 86, 15, 0),
+    (1364, 80, 94, 7, 1),
+    (1405, 81, 93, 0, 0),
+    (1433, 70, 81, -5, 0),
+    (1457, 52, 65, -14, 0),
+    (1468, 31, 38, -26, 1),
+    (1472, 14, 13, -31, 1),
+]
+
+
+# Where a mercenary's elbows and palms are while holding the rifle.
+ELBOW = {1: (329, 226, 1201), -1: (-231, 293, 1185)}
+PALM = {1: (117, 366, 1332), -1: (64, 541, 1351)}
 
 
 class Person:
@@ -88,7 +123,7 @@ class Person:
         self.far = far
         self.name = kind + ("Far" if far else "")
         self.merc = kind == "merc"
-        self.femme = kind == "courier"
+        self.femme = kind in ("courier", "executive")
         self.rng = random.Random(341)
         self.p, self.color, self.finish, self.influences, self.faces = [], [], [], [], []
         self.joints = {}
@@ -105,7 +140,12 @@ class Person:
                 self.joint("arm" + key, (s * self.shoulder, 0, 1404))
                 self.joint("fore" + key, (s * (self.shoulder + 31), -9, 1115), "arm" + key)
         if self.merc:
+            # Arms and rifle hang from one aiming joint, but can let go of it.
             self.joint("aim", (0, 0, 1430))
+            self.joint("gun", (117, 366, 1332), "aim")
+            for s, key in ((-1, "L"), (1, "R")):
+                self.joint("arm" + key, (s * 213, 22, 1425), "aim")
+                self.joint("fore" + key, ELBOW[s], "arm" + key)
 
     def joint(self, key, p, parent="body"):
         self.joints[key] = V(p) / 1000, parent
@@ -342,6 +382,9 @@ class Person:
                         c = shade(c, 0.50)
                     elif -9 < h < 11 and 15 < u < 50:
                         c = shade(c, 0.58 if f else 0.73)
+                    elif self.kind == "engineer" and h < -49:
+                        # A short beard, thinning out towards the cheekbones.
+                        c = shade(hair, 1.5)
                     elif not f and h < -61:
                         c = shade(c, 0.8)
                     elif -43 < h < -11 and u > 27:
@@ -376,6 +419,8 @@ class Person:
                 self.tube([(s * 71, 24, z - 17), (s * 75, 32, z - 37), (s * 79, 40, z - 50)], [4, 6, 3], steel, 8)
                 self.box((s * 79, 42, z - 48), (5, 8, 16), ice, 1)
                 # Thin articulated high-contrast telepresence glasses.
+                if self.kind == "engineer":
+                    continue
                 if not f:
                     self.panel(
                         [
@@ -408,8 +453,12 @@ class Person:
                         [(s * 50, 104, z - 4), (s * 59, 101, z - 10), (s * 64, 91, z - 18)], 1.2, graphite, 6
                     )
                     self.tube([(s * 54, 104, z - 10), (s * 59, 100, z - 13)], 1.4, ice, 6)
-            if not f:
+            if self.kind == "local":
                 self.box((0, 138, z + 6), (34, 9, 8), silver, 2)
+        if self.kind == "engineer":
+            return self.hardhat()
+        if self.kind == "executive":
+            return self.bob()
         # Scalp, swept side locks, part and bun. Hair edges fade into the temples.
         dark = shade(hair, 0.52)
         self.loft(
@@ -511,12 +560,15 @@ class Person:
                     7,
                 )
 
+    def skin(self):
+        return glove if self.kind == "engineer" else face
+
     def hands(self, s, key):
         f = self.femme
         self.bone = "fore" + key
         x = (self.shoulder + 40) * s
         if self.far:
-            self.orb((x, 35, 808), (32, 49, 90), face, 12, 7)
+            self.orb((x, 35, 808), (32, 49, 90), self.skin(), 12, 7)
             return
         ids = {}
         base = target.objects[0 if f else 1].data
@@ -528,16 +580,18 @@ class Person:
             # Record the relaxed wrist in the long axis of the fitted jacket sleeve.
             dx = abs(a) - (331 if f else 371) + (0.45 if f else 0.31) * dz
             dy = -b - (20 if f else 56) + 0.34 * dz
-            ids[v.index] = self.add((x + s * (dx - 0.00064 * dz * dz), dy + 18, 865 + dz), face)
+            ids[v.index] = self.add((x + s * (dx - 0.00064 * dz * dz), dy + 18, 865 + dz), self.skin())
         for poly in base.polygons:
             if all(i in ids for i in poly.vertices):
                 self.faces.append(tuple(ids[i] for i in poly.vertices))
+        if self.kind == "engineer":
+            return
         self.box((x + s * 25, 12, 826), (7, 37, 46), leather)
         self.box((x + s * 30, 14, 827), (5, 28, 12), gold)
 
     def legs(self):
         m, f = self.merc, self.femme
-        fabric = weave if m else denim
+        fabric = {"merc": weave, "executive": velvet, "engineer": shade(dyed, 0.36)}.get(self.kind, denim)
         self.bone = "body"
         self.loft(
             [
@@ -608,7 +662,7 @@ class Person:
                     self.box((x, 14, 676), (45, 135, 141), shade(fabric, 1.26), 12, (0.12, 0, 0))
                     self.box((x + 23 * s, 10, 718), (11, 143, 52), night, 5, (0.12, 0, 0))
                     self.box((x + 29 * s, 10, 724), (8, 63, 12), sand, 2, (0.12, 0, 0))
-                if m or f:
+                if m or self.kind == "courier":
                     self.loft(
                         [(575, 77 * u, 88 * u, 102 * s, 14), (608, 81 * u, 95 * u, 101 * s, 10)], night, 16, 0.95
                     )
@@ -1352,14 +1406,11 @@ class Person:
 
     def rifle(self):
         # Short bullpup carried with the stock against the shoulder and both hands on the gun.
-        self.bone = "aim"
-        for s in (-1, 1):
-            right = s == 1
-            elbow = (s * (329 if right else 231), 226 if right else 293, 1201 if right else 1185)
-            palm = (117, 366, 1332) if right else (64, 541, 1351)
+        for s, key in ((-1, "L"), (1, "R")):
+            elbow, palm = ELBOW[s], PALM[s]
             shoulder = (s * 213, 22, 1425)
+            self.bone = "arm" + key
             self.tube([shoulder, (s * 250, 68, 1373), (s * 279, 117, 1321), elbow], [73, 86, 85, 73], weave, 14)
-            self.orb(elbow, (75, 76, 72), night, 14, 7)
             self.loft(
                 [
                     (1325, 93, 98, s * 266, 75),
@@ -1380,6 +1431,8 @@ class Person:
             self.box((s * 371, 63, 1400), (7, 39, 38), danger, 3, (0.785, -0.21 * s, 0))
             self.box((s * 280, 176, 1396), (116, 34, 44), rubber, 6, (0.11, -0.21 * s, -0.41 * s))
             self.box((s * 285, 193, 1397), (72, 15, 12), arc, 3, (0.11, -0.21 * s, -0.41 * s))
+            self.bone = "fore" + key
+            self.orb(elbow, (75, 76, 72), night, 14, 7)
             point = lambda t, elbow=elbow, palm=palm: V(elbow).lerp(V(palm), t)
             self.tube([point(t) for t in (0, 0.18, 0.46, 0.88, 1)], [63, 78, 67, 46, 44], night, 13)
             self.tube([point(t) for t in (0.12, 0.2, 0.69, 0.76)], [75, 87, 65, 55], shell, 10)
@@ -1388,6 +1441,7 @@ class Person:
             if self.far:
                 continue
             # Layered cuff chevrons and beveled shoulder inset, metal guide.
+            self.bone = "arm" + key
             self.box((s * 255, 159, 1455), (112, 32, 30), graphite, 5, (0.18, 0.23 * s, -0.36 * s))
             for k in range(3):
                 self.box(
@@ -1397,6 +1451,7 @@ class Person:
                     2,
                     (0.18, 0.23 * s, -0.36 * s),
                 )
+            self.bone = "fore" + key
             for i in range(3):
                 t = 0.29 + i * 0.1
                 self.tube([point(t), point(t + 0.05)], 84 - i * 4, rubber, 12)
@@ -1405,6 +1460,7 @@ class Person:
                 self.box((x - 8 * s, y + 44, z - 32 + i * 18), (71, 29, 17), leather, 7)
                 self.box((x + 19 * s, y + 49, z - 30 + i * 18), (24, 24, 15), graphite, 5)
             self.box((x - 33 * s, y + 4, z + 35), (32, 69, 31), leather, 9, (0.51, 0, 0))
+        self.bone = "gun"
         x = 110
         self.box((x, 257, 1410), (88, 223, 105), night, 12, (-0.06, 0, 0))
         self.box((x, 245, 1431), (94, 198, 66), shell, 10)
@@ -1442,6 +1498,350 @@ class Person:
                 self.box((x + 39 * s, 738 + i * 16, 1418), (7, 10, 22), night, 2, (-0.19, 0, 0))
 
 
+    def ribbon(self, rows, mat):
+        """A strip of cloth or light through pairs of points, seen from the front."""
+        ids = [[self.add(p, mat) for p in row] for row in rows]
+        for a, b in zip(ids, ids[1:]):
+            self.faces.append((a[0], a[1], b[1], b[0]))
+
+    def sleeves(self, mat, slim=1.0, cuff=None, n=16):
+        for s, key in [(-1, "L"), (1, "R")]:
+
+            def bend(p, key=key):
+                elbow = ease((p[2] - 1038) / 156)
+                return {"arm" + key: elbow, "fore" + key: 1 - elbow}
+
+            self.bone = bend
+            self.loft(
+                [
+                    (z, w * slim, d * slim, s * (self.shoulder + off), y)
+                    for z, w, d, off, y in SLEEVE[:: 3 if self.far else 1]
+                ],
+                (lambda p, a, l: cuff if l < 2 else mat) if cuff and not self.far else mat,
+                n,
+                1,
+                7,
+            )
+            self.hands(s, key)
+        self.bone = "body"
+
+    def bob(self):
+        """A sleek chin-length cut with a heavy fringe and one shaved, lit temple."""
+        z = self.eye
+        self.bone = "head"
+        dark = shade(hair, 0.5)
+        self.loft(
+            [
+                (z - 96, 52, 40, 0, -30),
+                (z - 60, 73, 66, 0, -19),
+                (z - 10, 82, 82, 0, -8),
+                (z + 30, 85, 97, 0, 3),
+                (z + 62, 82, 104, 0, 13),
+                (z + 92, 68, 87, 0, 17),
+                (z + 112, 42, 54, 0, 20),
+                (z + 119, 12, 16, 0, 20),
+            ],
+            dark,
+            24,
+        )
+        count = 5 if self.far else 15
+        for s in (-1, 1):
+            for i in range(count):
+                u = i / (count - 1)
+                # From the parting, round the side of the head and in under the jaw.
+                a = 0.38 + 2.5 * u
+                x, y = s * 84 * sin(a), 8 + 92 * cos(a)
+                low = z - 98 + 22 * u
+                self.tube(
+                    [
+                        (s * 6 + x * 0.16, 30 + y * 0.18, z + 121),
+                        (x * 0.72, 12 + y * 0.72, z + 102),
+                        (x * 1.03, y * 1.02, z + 52),
+                        (x * 1.1, y * 1.0, z - 14),
+                        (x * 1.07, y * 0.96 + 3, z - 66),
+                        (x * 0.95, y * 0.9 + 8, low),
+                    ],
+                    [3, 12, 14, 13, 12, 3] if not self.far else [4, 24, 30, 30, 26, 8],
+                    shade(hair, self.rng.uniform(0.55, 1.35)),
+                    6,
+                )
+        for i in range(3 if self.far else 9):
+            x = -52 + i * (104 / (2 if self.far else 8))
+            t = x / 62
+            self.tube(
+                [
+                    (x * 0.5 + 8, 62, z + 116),
+                    (x * 0.9, 104 - 14 * t * t, z + 82),
+                    (x, 121 - 26 * t * t, z + 48),
+                    (x * 1.02, 121 - 30 * t * t, z + 25),
+                ],
+                [5, 9, 8, 2] if not self.far else [9, 22, 20, 6],
+                shade(hair, self.rng.uniform(0.7, 1.6)),
+                6,
+            )
+        if self.far:
+            return
+        # An earpiece with a thin light, and two rings.
+        self.tube([(88, 20, z - 8), (97, 26, z - 20), (94, 46, z - 42)], 4, silver, 7)
+        self.tube([(97, 27, z - 20), (96, 40, z - 36)], 2, ice, 6)
+        for h in (-34, -46):
+            self.tube([(-92, 22, z + h), (-95, 30, z + h - 6), (-92, 37, z + h)], 2, gold, 6)
+
+    def executive(self):
+        """A long wrap coat with a stand collar, and a slim case in the left hand."""
+        rows = [
+            (640, 212, 158, 0, -12),
+            (656, 214, 159, 0, -12),
+            (745, 208, 156, 0, -10),
+            (840, 200, 150, 0, -7),
+            (925, 186, 139, 0, -4),
+            (990, 160, 119, 0, 0),
+            (1050, 143, 107, 0, 3),
+            (1095, 137, 104, 0, 5),
+            (1140, 143, 109, 0, 7),
+            (1195, 156, 125, 0, 10),
+            (1250, 163, 138, 0, 12),
+            (1300, 168, 138, 0, 12),
+            (1350, 172, 124, 0, 8),
+            (1400, 176, 110, 0, 4),
+            (1435, 160, 98),
+            (1462, 96, 84),
+        ]
+
+        def skirt(p):
+            if p[2] >= 940:
+                return "body"
+            bias = ease(abs(p[0]) / 110) * ease((945 - p[2]) / 210) * 0.84
+            return {"body": 1 - bias, ("legR" if p[0] > 0 else "legL"): bias}
+
+        def front(z, x=0.0, lift=4):
+            for a, b in zip(rows, rows[1:]):
+                if a[0] <= z <= b[0]:
+                    t = (z - a[0]) / (b[0] - a[0])
+                    w, d = a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t
+                    y = (a[4] if len(a) > 4 else 0) * (1 - t) + (b[4] if len(b) > 4 else 0) * t
+                    return V((x, y + (d + lift) * max(0, 1 - (abs(x) / w) ** 2.1) ** 0.48, z))
+
+        self.bone = skirt
+        self.loft(rows[:: 2 if self.far else 1], dyed, 30, 0.95, 4)
+        # The front falls open over black trousers below the last fastening.
+        opening = [(636, -66, 44), (760, -46, 30), (880, -28, 14), (985, -10, 2)]
+        self.ribbon([[front(max(641, z), a, 6), front(max(641, z), b, 6)] for z, a, b in opening], velvet)
+        if not self.far:
+            for side in (1, 2):
+                self.tube([front(max(641, o[0]), o[side], 7) for o in opening], 4, shade(dyed, 0.5), 6)
+            self.loft([(636, 214, 160, 0, -12), (652, 217, 162, 0, -12)], shade(dyed, 0.45), 30, 0.95)
+        self.bone = "body"
+        # One diagonal closure from the collar to the hip, edged with light.
+        seam = [front(z, x, 8) for z, x in [(1428, -74), (1370, -62), (1290, -38), (1210, -8), (1130, 24), (1052, 46)]]
+        self.tube(seam, 7, shade(dyed, 0.42), 6)
+        self.tube([p + V((6, 7, 0)) for p in seam], 2.6, ice, 5)
+        self.loft([(1070, 145, 111, 0, 4), (1078, 148, 115, 0, 4), (1116, 148, 116, 0, 5), (1124, 145, 112, 0, 6)], night, 24, 0.95)
+        self.box((40, 122, 1097), (58, 15, 42), silver, 5)
+        self.box((40, 131, 1097), (36, 6, 20), night, 2)
+        # Stand collar, higher at the back, and the knit underneath it.
+        self.loft(
+            [(1432, 92, 84, 0, 10), (1500, 70, 70, 0, 14), (1528, 62, 64, 0, 15), (1533, 54, 56, 0, 15)],
+            charcoal,
+            20,
+        )
+        self.loft(
+            [
+                (1420, 128, 102, 0, 2),
+                (1462, 112, 100, 0, 4),
+                (1508, 104, 101, 0, 5),
+                (1536, 108, 105, 0, 4),
+                (1530, 95, 92, 0, 6),
+            ],
+            shade(dyed, 0.72),
+            26,
+            0.96,
+            0,
+            lambda p, a, l: p - V((0, 0, clamp((sin(a) - 0.3) * 1.5) * (0 if l == 0 else 66))),
+        )
+        for s in (-1, 1):
+            # Shoulder caps and the vent at the back.
+            self.box((s * 158, 0, 1430), (76, 132, 20), shade(dyed, 0.48), 8, (0, s * 0.3, 0))
+            if self.far:
+                continue
+            self.box((s * 166, 0, 1442), (48, 82, 9), silver, 4, (0, s * 0.3, 0))
+            self.tube([front(1195, s * 118, 5), front(1262, s * 100, 5), front(1336, s * 86, 5)], 3, shade(dyed, 0.45), 6)
+            self.tube([front(930, s * 142, 5), front(946, s * 112, 6), front(960, s * 82, 6)], 7, shade(dyed, 0.5), 7)
+            self.tube([(s * 14, -174, 644), (s * 12, -161, 850), (s * 8, -124, 1000)], 3, shade(dyed, 0.4), 6)
+        if not self.far:
+            for i in range(3):
+                self.box((-96 + i * 15, 128, 1322 - i * 3), (10, 7, 26), gold if i else ice, 2, (0, 0, 0.42))
+        self.sleeves(dyed, 0.87, shade(dyed, 0.45))
+        x = -(self.shoulder + 66)
+        self.bone = "foreL"
+        self.box((x, 30, 628), (54, 372, 262), graphite, 14)
+        self.box((x, 30, 628), (60, 330, 24), silver, 5)
+        self.box((x - 29, 128, 676), (5, 92, 8), ice, 1)
+        self.tube([(x, -18, 760), (x, -14, 790), (x + 8, 30, 798), (x, 74, 790), (x, 78, 760)], 8, steel, 7)
+        if not self.far:
+            for y in (-118, 178):
+                self.box((x, y, 628), (64, 20, 268), steel, 5)
+
+    def hardhat(self):
+        z = self.eye
+        self.bone = "head"
+        # Cropped hair shows below the shell.
+        self.loft(
+            [(z - 80, 62, 50, 0, -24), (z - 40, 80, 76, 0, -12), (z + 30, 86, 98, 0, 3), (z + 60, 84, 100, 0, 10)],
+            shade(hair, 0.7),
+            24,
+        )
+        self.loft(
+            [
+                (z + 30, 101, 120, 0, 12),
+                (z + 44, 103, 123, 0, 12),
+                (z + 84, 97, 116, 0, 12),
+                (z + 120, 76, 94, 0, 11),
+                (z + 142, 44, 58, 0, 10),
+                (z + 149, 14, 20, 0, 10),
+            ],
+            helmet,
+            26,
+        )
+        self.loft(
+            [(z + 27, 108, 136, 0, 22), (z + 33, 116, 150, 0, 26), (z + 40, 112, 142, 0, 23), (z + 46, 100, 121, 0, 13)],
+            shade(helmet, 0.86),
+            26,
+        )
+        # Ridge, lamp and ear defenders.
+        self.tube(
+            [(0, 130, z + 62), (0, 104, z + 116), (0, 52, z + 148), (0, -20, z + 150), (0, -76, z + 112), (0, -104, z + 58)],
+            13,
+            shade(helmet, 0.8),
+            8,
+            1.5,
+        )
+        self.box((0, 142, z + 74), (58, 34, 44), graphite, 8, (0.2, 0, 0))
+        self.box((0, 161, z + 76), (40, 8, 28), lamp, 4, (0.2, 0, 0))
+        for s in (-1, 1):
+            self.tube([(s * 82, 12, z - 20), (s * 112, 12, z - 20)], [44, 40], signal if s > 0 else signal, 16, 1.25)
+            self.tube([(s * 110, 12, z - 20), (s * 118, 12, z - 20)], 26, night, 14, 1.25)
+            if self.far:
+                continue
+            self.tube([(s * 104, 12, z + 16), (s * 112, 12, z + 40), (s * 104, 12, z + 66)], 7, steel, 7)
+            self.tube([(s * 84, 44, z - 36), (s * 74, 68, z - 84), (s * 44, 92, z - 118), (0, 98, z - 126)], 3.4, night, 6)
+            # Goggles pushed up on the shell.
+            self.orb((s * 34, 128, z + 46), (29, 17, 19), night, 14, 7)
+            self.orb((s * 34, 137, z + 46), (23, 12, 14), visor, 14, 7)
+        if not self.far:
+            # A mouthpiece on a thin arm.
+            self.tube([(108, 24, z - 40), (98, 74, z - 70), (52, 118, z - 84)], 3, steel, 6)
+            self.orb((46, 121, z - 84), (11, 8, 8), night, 10, 5)
+
+    def engineer(self):
+        """A works jacket with reflective tape, a tool belt and a power pack."""
+        rows = [
+            (922, 197, 140, 0, 0),
+            (940, 200, 142, 0, 0),
+            (992, 190, 138, 0, 1),
+            (1030, 183, 139, 0, 3),
+            (1088, 187, 140, 0, 6),
+            (1114, 181, 132, 0, 6),
+            (1170, 182, 132, 0, 3),
+            (1226, 190, 143, 0, 6),
+            (1295, 206, 152, 0, 5),
+            (1344, 206, 142, 0, 4),
+            (1422, 190, 122, 0, 0),
+            (1454, 168, 112, 0, 0),
+            (1483, 92, 90, 0, 0),
+        ]
+        self.bone = "body"
+        self.loft(rows[:: 2 if self.far else 1], signal, 28, 0.92, 6)
+
+        def at(z):
+            for a, b in zip(rows, rows[1:]):
+                if a[0] <= z <= b[0]:
+                    t = (z - a[0]) / (b[0] - a[0])
+                    return [a[i] + (b[i] - a[i]) * t for i in range(5)]
+
+        for z in (1040, 1196):
+            _, w, d, _, y = at(z)
+            _, w2, d2, _, y2 = at(z + 46)
+            self.loft([(z, w + 7, d + 9, 0, y), (z + 46, w2 + 7, d2 + 9, 0, y2)], tape, 28, 0.92)
+        self.loft([(921, 201, 146, 0, 0), (941, 204, 147, 0, 0)], graphite, 26, 0.92)
+        for s in (-1, 1):
+            self.tube(
+                [
+                    (s * 112, 122, 1196),
+                    (s * 110, 138, 1290),
+                    (s * 112, 118, 1400),
+                    (s * 116, 50, 1462),
+                    (s * 116, -50, 1456),
+                    (s * 112, -128, 1370),
+                    (s * 110, -140, 1240),
+                ],
+                24,
+                tape,
+                8,
+                0.42,
+                axis=(1, 0, 0),
+            )
+        # Belt with pouches, drivers and a coil of cable.
+        self.loft([(868, 196, 140, 0, -8), (876, 201, 144, 0, -8), (914, 203, 146, 0, -4), (920, 198, 142, 0, -3)], leather, 24, 0.92)
+        self.box((0, 143, 896), (66, 14, 44), steel, 5)
+        for a, size in ((0.72, (92, 54, 116)), (1.3, (84, 58, 138)), (-0.66, (86, 52, 104)), (2.3, (94, 50, 110))):
+            x, y = sin(a) * 208, cos(a) * 160 - 6
+            self.box((x, y, 838), size, shade(leather, 1.5), 9, (0, 0, -a))
+            if not self.far:
+                self.box((x * 1.07, y * 1.1, 874), (size[0] * 0.92, size[1] * 0.9, 34), leather, 6, (0, 0, -a))
+        loop = [(-222 - 9 * cos(i * tau / 8), 6 + 58 * sin(i * tau / 8), 806 + 58 * cos(i * tau / 8)) for i in range(9)]
+        self.tube(loop, 15, gold, 7)
+        if not self.far:
+            self.tube([(-212, -1, 806 + 76), (-216, 2, 806 - 70)], 9, night, 6)
+            for i in range(3):
+                x, y = 150 + 22 * i, 104 - 26 * i
+                self.tube([(x, y, 850), (x, y + 4, 946)], 6, steel, 7)
+                self.tube([(x, y + 4, 930), (x, y + 7, 978)], 11, danger if i % 2 else helmet, 8)
+            zip_line = [(0, at(z)[2] + at(z)[4] + 7, z) for z in (930, 1000, 1080, 1180, 1290, 1380, 1440)]
+            self.tube(zip_line, 6, graphite, 6)
+            self.box((-96, 150, 1330), (88, 16, 60), night, 5, (0.05, 0, 0.3))
+            self.box((-96, 160, 1338), (62, 6, 10), ice, 1, (0.05, 0, 0.3))
+            self.box((94, 152, 1322), (98, 18, 76), shade(signal, 0.66), 7, (0.05, 0, -0.3))
+        # Collar and a knit scarf.
+        self.loft(
+            [(1430, 128, 112, 0, 0), (1472, 118, 112, 0, 8), (1506, 112, 110, 0, 10), (1498, 92, 92, 0, 9)],
+            shade(signal, 0.62),
+            26,
+            0.96,
+            0,
+            lambda p, a, l: p - V((0, 0, clamp((sin(a) - 0.5) * 2) * 30 * (l > 0))),
+        )
+        self.loft([(1448, 92, 90, 0, 12), (1520, 80, 78, 0, 12), (1548, 66, 66, 0, 14)], night, 20)
+        # A power pack with a folded tool arm on the back.
+        self.box((0, -186, 1236), (252, 112, 332), helmet, 26)
+        self.box((0, -244, 1250), (184, 26, 232), graphite, 12)
+        for s in (-1, 1):
+            self.tube([(s * 62, -262, 1160), (s * 62, -262, 1330)], 24, steel, 12)
+            self.box((s * 62, -282, 1352), (34, 14, 14), ice, 2)
+            if not self.far:
+                self.tube(
+                    [(s * 96, -196, 1396), (s * 112, -110, 1462), (s * 104, 20, 1470), (s * 100, 100, 1412), (s * 102, 140, 1310)],
+                    17,
+                    night,
+                    8,
+                    0.5,
+                    axis=(1, 0, 0),
+                )
+        if not self.far:
+            self.tube([(112, -190, 1390), (166, -176, 1500), (128, -190, 1596)], [15, 12, 10], steel, 9)
+            self.orb((126, -190, 1602), (20, 20, 20), night, 12, 7)
+            self.tube([(126, -176, 1604), (126, -140, 1606)], [6, 3], silver, 7)
+            for s, key in ((-1, "L"), (1, "R")):
+                self.bone = "shin" + key
+                self.box((s * 105, 92, 488), (122, 40, 142), rubber, 16)
+                self.box((s * 105, 112, 490), (88, 16, 96), helmet, 9)
+        self.sleeves(signal, 1.0, graphite)
+        for s, key in ((-1, "L"), (1, "R")):
+            self.bone = "arm" + key
+            x = s * (self.shoulder + 20)
+            self.loft([(1224, 74, 87, x, -3), (1262, 77, 90, x, -1)], tape, 16)
+
+
 def build(kind, far):
     actor = Person(kind, far)
     actor.legs()
@@ -1451,11 +1851,11 @@ def build(kind, far):
         actor.rifle()
     else:
         actor.portrait()
-        actor.jacket()
+        getattr(actor, kind if kind in ("executive", "engineer") else "jacket")()
     return actor.bake()
 
 
-kinds = ("merc", "courier", "local")
+kinds = ("merc", "courier", "local", "executive", "engineer")
 cast = [build(kind, far) for far in (False, True) for kind in kinds]
 bpy.ops.export_scene.gltf(
     filepath=str(root / "public/models/people.glb"),
@@ -1510,10 +1910,11 @@ if "--proof" in args:
 
     for i, (obj, arm) in enumerate(cast):
         obj.data.materials.append(mat)
-        obj.hide_render = i > 2
-        arm.location.x = 1 - i
-        arm.rotation_euler.z = 0.46 if i == 0 else -0.28 if i == 2 else 0.18
-        if i in (1, 2):
+        obj.hide_render = (i < len(kinds)) == ("--far" in args)
+        i %= len(kinds)
+        arm.location.x = 0.84 * (2 - i)
+        arm.rotation_euler.z = (0.46, 0.18, -0.28, 0.24, -0.2)[i] + (pi if "--back" in args else 0)
+        if i:
             for key, s in [("L", -1), ("R", 1)]:
                 arm.pose.bones["arm" + key].rotation_mode = "XYZ"
                 arm.pose.bones["arm" + key].rotation_euler = (-0.15, 0, s * 0.105)
@@ -1540,7 +1941,7 @@ if "--proof" in args:
     scene.camera = cam
     cam.rotation_euler = (V((0, 0, 0.94)) - cam.location).to_track_quat("-Z", "Y").to_euler()
     cam.data.type = "ORTHO"
-    cam.data.ortho_scale = 3.08
+    cam.data.ortho_scale = 4.3
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 5
     scene.cycles.use_denoising = True

@@ -57,6 +57,8 @@ eye = mat('Eye', 'ff2b20', 6)
 core = mat('Core', 'ff3a4e', 6)
 mint = mat('Mint', '4dffd0', 3.6)
 screen = mat('Screen', '7fe9ff', 1.6)
+porcelain = mat('Porcelain', 'e9edf2', rough=.24, metal=.05)
+edge = mat('Edge', 'f2f8ff', 3.4, rough=.2)
 
 
 class Part:
@@ -536,6 +538,89 @@ def armour():
     g.done()
 
 
+def duelist():
+    """White plate and a white sword for the one who cuts rounds out of the air.
+
+    The sword lies along -Z from the middle of its grip, with the edge facing down.
+    Mask and plates sit in the space of the joint they are fixed to.
+    """
+    g = single('Saber')
+    rows = []
+    for i in range(15):
+        t = i / 14
+        z, lift = -.125 - 1.02 * t, .062 * t * t
+        tip = max(0, (t - .86) / .14)
+        high, low = .021 * (1 - .8 * tip), -.024 * (1 - .15 * tip) + .03 * tip * tip
+        rows.append([(0, lift + low, z), (.0068 * (1 - .7 * tip), lift + low + .016, z), (.0052 * (1 - .6 * tip), lift + high, z),
+                     (-.0052 * (1 - .6 * tip), lift + high, z), (-.0068 * (1 - .7 * tip), lift + low + .016, z)])
+    g.grid(rows, lambda r, c: edge if c in (0, 4) else porcelain)
+    g.ring((0, 0, -.108), .046, .009, steel, 'z', 22, 6)
+    g.tube((0, 0, -.116), (0, 0, -.1), .046, porcelain, n=18)
+    g.tube((0, 0, -.1), (0, 0, .17), .0165, carbon, .0155, n=12)
+    for i in range(7):
+        g.ring((0, 0, -.075 + i * .036), .0175, .0035, gun, 'z', 12, 5)
+    g.tube((0, 0, .165), (0, 0, .192), .021, steel, n=12)
+    g.tube((0, 0, -.122), (0, 0, -.15), .016, edge, .010, n=10)
+    g.done()
+    g = single('Scabbard')
+    g.loft([(-.1, 0, 0, .019, .034, .8), (.2, 0, -.012, .018, .033, .8), (.55, 0, -.006, .017, .031, .8), (.88, 0, .03, .014, .026, .8)], carbon, 14)
+    for z in (-.08, .1, .84):
+        g.box((0, -.004 if z < .5 else .026, z), (.046, .076, .034), porcelain, .2)
+    g.done()
+    # A smooth white face with one vertical eye, and a swept crest.
+    g = single('Mask')
+    rows = []
+    for y, w, d, z in ((-.098, .030, .030, -.126), (-.07, .062, .052, -.132), (-.02, .094, .082, -.118), (.035, .112, .112, -.072),
+                       (.09, .115, .118, -.06), (.135, .111, .112, -.052), (.175, .088, .092, -.036)):
+        rows.append([(w * sin(a), y, z - d * cos(a)) for a in [-1.5 + 3 * i / 14 for i in range(15)]])
+    g.grid(rows, porcelain, wrap=False)
+    for x in (-.030, .030):
+        g.box((x, -.052, -.186), (.006, .05, .012), carbon, .2, {'y': -x * 9})
+    g.box((0, .062, -.181), (.016, .125, .014), edge, .2)
+    g.box((0, .062, -.176), (.034, .15, .014), carbon, .2)
+    side = Part('tmp')
+    side.fin([((.03, .165, -.118), (.05, .19, .02)), ((.085, .29, -.06), (.11, .30, .05)), ((.15, .40, .05), (.165, .405, .10))], (.5, .1, 0), .010, porcelain)
+    side.box((.117, .07, -.01), (.018, .07, .07), carbon, .2)
+    side.mirror()
+    merge(g, side)
+    g.done()
+    # Three overlapping plates over the upper arm, each with a swept lower edge and
+    # a dark gap above it. Drawn for the right shoulder.
+    g = single('Mantle')
+    for i in range(3):
+        top, x, half = .10 - i * .078, .050 + i * .020, .128 - i * .016
+        rows = []
+        for k in range(4):
+            t = k / 3
+            row = []
+            for j in range(13):
+                q = -1 + j / 6
+                # The point of the lower edge sits in the middle.
+                drop = t * (.060 + .034 * (1 - abs(q)) ** .8)
+                bow = (1 - q * q) ** .5 if abs(q) < 1 else 0
+                row.append((x + .066 * bow + .020 * t, top - drop, half * q * (1 + .06 * t)))
+            rows.append(row)
+        outer = [[V(p) + V((.011, .002, 0)) for p in row] for row in rows]
+        g.grid([rows[0]] + outer + [rows[-1]], porcelain, wrap=False)
+        g.grid(rows, carbon, wrap=False)
+        g.grid([[V(p) + V((.004, .010, 0)) for p in rows[0]], [V(p) + V((.004, -.012, 0)) for p in rows[0]]], carbon, wrap=False)
+        for q in (-.55, .55):
+            g.tube((x + .066 * (1 - q * q) ** .5, top - .022, half * q), (x + .066 * (1 - q * q) ** .5 + .019, top - .022, half * q), .0065, steel, n=8)
+    g.box((.146, .012, 0), (.014, .012, .058), edge, .2, {'z': .3})
+    g.done(40)
+    # Hip plates. They hang from the belt and leave the legs free.
+    g = single('Tasset')
+    for a in (-2.45, -1.35, -.72, .72, 1.35, 2.45):
+        d, n = V((sin(a), 0, -cos(a))), V((cos(a), 0, sin(a)))
+        at = lambda u, y, out: V((d.x * (.205 + out), y, d.z * (.155 + out))) + n * u
+        rows = []
+        for y, w, out in ((-.02, .062, .0), (-.06, .066, .022), (-.20, .058, .042), (-.235, .036, .046)):
+            rows.append([at(-w, y, out), at(-w * .5, y, out + .012), at(w * .5, y, out + .012), at(w, y, out), at(w * .5, y, out), at(-w * .5, y, out)])
+        g.grid(rows, porcelain)
+        g.box(at(0, -.13, .046), (.012, .09, .012), edge if abs(a) < 1 else carbon, .2, {'y': -a})
+    g.done()
+
+
 def warden():
     """The gunship. Four engine pods are separate, each with an exposed reactor."""
     root = group('Warden')
@@ -623,7 +708,7 @@ def props():
     g.done()
 
 
-for make in (spinner, hauler, airship, barge, roofs, koi, whale, drone, shield, armour, warden, props):
+for make in (spinner, hauler, airship, barge, roofs, koi, whale, drone, shield, armour, duelist, warden, props):
     make()
 bpy.context.view_layer.update()
 out = Path(ROOT) / 'public/models/skylife.glb'

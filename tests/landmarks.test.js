@@ -51,7 +51,8 @@ test('Blender skyline meshes and contacts fit their roofs', async () => {
 
 test('landmark collisions leave the first grab and full avenue swing clear', () => {
   const baseline = layout().boxes
-  const controls = { yaw: 0, pitch: -0.18, x: 0, z: 1, swing: true }
+  // Neither winding in nor paying out keeps the whole flight at street canyon height.
+  const controls = { yaw: 0, pitch: -0.18, x: 0, z: 0, swing: true }
   const a = newPlayer(),
     b = newPlayer()
   for (let i = 0; i < 8 / STEP; i++) {

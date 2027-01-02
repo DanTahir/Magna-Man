@@ -4,14 +4,18 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 
 // The Blender meshes carry linear color plus roughness, metalness and an
 // emissive strength or dye region per vertex. All surfaces share one draw.
-function wardrobe(dye, variant) {
+// Mercenaries also carry a `burn` value of their own, which eats them away at the end.
+function wardrobe(dye, variant, mortal = false) {
   const skin = [0xffffff, 0xe0bca2, 0x96654c, 0xe8c2bc, 0xc89176, 0x926258]
   const hair = [0xffffff, 0x907b84, 0x86838d, 0xffc3bb, 0xf3b1ce, 0x67465a]
   const material = new T.MeshStandardMaterial({ vertexColors: true })
+  const burn = (material.userData.burn = { value: 0 })
+  if (mortal) material.defines = { ...material.defines, MORTAL: '' }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.dye = { value: new T.Color(dye) }
     shader.uniforms.complexion = { value: new T.Color(skin[variant % skin.length]) }
     shader.uniforms.hair = { value: new T.Color(hair[variant % hair.length]) }
+    if (mortal) shader.uniforms.burn = burn
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -29,7 +33,22 @@ function wardrobe(dye, variant) {
       `
       )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 fabric, finish;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 fabric, finish;
+        #ifdef MORTAL
+          uniform float burn;
+          float speck(vec3 p){return fract(sin(dot(p,vec3(12.99,78.23,37.72)))*43758.5453);}
+          float ash(vec3 p){
+            vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+            vec2 e=vec2(0.,1.);
+            return mix(
+              mix(mix(speck(i),speck(i+e.yxx),f.x),mix(speck(i+e.xyx),speck(i+e.yyx),f.x),f.y),
+              mix(mix(speck(i+e.xxy),speck(i+e.yxy),f.x),mix(speck(i+e.xyy),speck(i+e.yyy),f.x),f.y),f.z);
+          }
+        #endif`
+      )
       .replace(
         '#include <roughnessmap_fragment>',
         `
@@ -55,7 +74,20 @@ function wardrobe(dye, variant) {
       `
       )
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = finish.y;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * finish.z;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `totalEmissiveRadiance += diffuseColor.rgb * finish.z;
+        #ifdef MORTAL
+          if(burn>0.){
+            float left=.62*ash(fabric*9.)+.26*ash(fabric*27.)+.12*ash(fabric*71.)-burn*1.12+.06;
+            if(left<0.)discard;
+            // The edge glows red like the dust he is turning into.
+            float rim=1.-smoothstep(.0,.075,left);
+            diffuseColor.rgb*=1.-.85*smoothstep(0.,.3,burn)*(1.-rim);
+            totalEmissiveRadiance+=vec3(5.,.42,.2)*rim*rim;
+          }
+        #endif`
+      )
   }
   return material
 }
@@ -104,7 +136,8 @@ export async function loadPeople() {
     for (const bone of mesh.skeleton.bones) bone.name = bone.name.replace(/_\d+$/, '')
     rigs[mesh.name] = { root, mesh }
   }
-  function outfit(color, variant) {
+  function outfit(color, variant, mortal = false) {
+    if (mortal) return wardrobe(color, variant, true)
     const id = color * 6 + variant
     if (!materials.has(id)) materials.set(id, wardrobe(color, variant))
     return materials.get(id)
@@ -117,7 +150,7 @@ export async function loadPeople() {
     const actor = clone(rigs[name].root)
     actor.updateMatrixWorld = updateVisibleRig
     const near = actor.children.find((o) => o.isSkinnedMesh)
-    near.material = outfit(color, 0)
+    near.material = outfit(color, 0, merc)
     const far = new T.SkinnedMesh(rigs[name + 'Far'].mesh.geometry, near.material)
     far.bind(near.skeleton, near.bindMatrix)
     far.boundingSphere = near.boundingSphere
@@ -130,6 +163,7 @@ export async function loadPeople() {
       j.muzzle = new T.Object3D()
       j.muzzle.position.set(0.11, -0.012, -0.826)
       j.aim.add(j.muzzle)
+      actor.userData.burn = (k) => (near.material.userData.burn.value = k)
     }
     actor.userData.walk = (time, pace) => gait(j, merc, time, pace)
     actor.userData.outfit = (coat, variant) => {

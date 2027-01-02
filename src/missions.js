@@ -130,6 +130,7 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
     if (n === 0) {
       tell('SABLE', 'Three Halcyon squads just went loud. They brought your name and a very good photo.')
       tell('SABLE', 'Swing down the avenue and take them apart. Red markers are theirs.')
+      tell('SABLE', 'On the line, W reels you up and S lets you down. Use it.')
     }
     if (n === 1) {
       chase = { u: 0.02, grip: kept?.grip ?? 0, speed: 24 }
@@ -153,10 +154,10 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
         return { at: new V(x, y + 1, z), e, woke: false }
       })
       tell('SABLE', 'The file is a kill order for the whole power grid. Three jammers are already up.')
-      tell('VOSS', 'Magna-Man. You are holding stolen Halcyon property. You are also wearing it.')
+      tell('VOSS', 'Magna-Man. You stole the Magna Gene formula from my laboratory. I want it back.')
     }
     if (n === 3) {
-      tell('VOSS', 'I had hoped to keep the suit intact. WARDEN, you are cleared over Koi Court.')
+      tell('VOSS', 'I had hoped to recover the formula quietly. WARDEN, you are cleared over Koi Court.')
       tell('SABLE', 'It flies on four reactors. Wear one down, or hook on and rip it out by hand.')
     }
     if (n === 4) {
@@ -392,9 +393,10 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
         const at = near[Math.floor(Math.random() * near.length)]
         const mix = [
           ['rifle', 'rifle', 'lancer', 'drone', 'drone'],
-          ['heavy', 'lancer', 'lancer', 'rifle'],
-          ['sniper', 'rifle', 'rifle', 'drone', 'lancer'],
+          ['heavy', 'lancer', 'duelist', 'rifle'],
+          ['sniper', 'rifle', 'rifle', 'drone', 'duelist'],
           ['heavy', 'heavy', 'drone', 'drone'],
+          ['duelist', 'duelist', 'rifle', 'lancer'],
         ]
         squad(at, mix[Math.floor(Math.random() * mix.length)], 7, at.area)
         ambush = { at }
@@ -567,9 +569,9 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
           squad(
             j.at,
             [
-              ['rifle', 'lancer', 'rifle', 'heavy'],
-              ['drone', 'drone', 'drone', 'lancer', 'sniper'],
-              ['heavy', 'lancer', 'lancer', 'drone', 'rifle'],
+              ['rifle', 'duelist', 'rifle', 'heavy'],
+              ['drone', 'drone', 'drone', 'duelist', 'sniper'],
+              ['heavy', 'duelist', 'duelist', 'drone', 'rifle'],
             ][i]
           )
           once('jam', 'SABLE', 'The core is on top of the mast. Shoot it out, or hook on and pull.')
@@ -600,7 +602,8 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
         hud.objective('Warden', bar?.note ?? 'WARDEN is down')
         if (!bar && step === 2) {
           if (!wait) wait = clock
-          if (clock > wait + 3.4) {
+          // Long enough to watch it burn.
+          if (clock > wait + 4.6) {
             store.data.done = true
             storm = 0
             hour = 0
@@ -632,6 +635,12 @@ export function missions({ scene, city, models, fight, boss, audio, hud, store, 
       queue = []
       radio('VOSS', 'No. No, that airframe cost more than your district.')
     }
+    if (name === 'deflect')
+      once(
+        'deflect',
+        'SABLE',
+        'White sword. He bats your dust away, but not all of it. He cannot stop a blade.'
+      )
     if (name === 'disarm') once('disarm', 'SABLE', 'Shield is off him. Go.')
   }
   return {

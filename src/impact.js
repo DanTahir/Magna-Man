@@ -11,6 +11,9 @@ vec2 hash2(vec2 p){
 float grain(vec2 p){
   vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}`
+const billow = `
+float billow(vec2 p){
+  return grain(p)*.5+grain(p*2.03+7.1)*.27+grain(p*4.1+3.7)*.15+grain(p*8.3+1.9)*.08;}`
 
 // One instanced draw over a fixed pool. Live entries are packed to the front, so
 // an idle pool costs nothing and a busy one never allocates.
@@ -95,7 +98,8 @@ export function impacts(scene) {
   )
 
   // Chips of paving tumble, bounce once or twice and sink away.
-  const chips = ring(72, () => ({ r: new V(), w: new V(), size: 0.1, floor: -1e4 }))
+  const debris = 130
+  const chips = ring(debris, () => ({ r: new V(), w: new V(), size: 0.1, floor: -1e4, burn: 0 }))
   const chunk = new T.IcosahedronGeometry(1, 0)
   const corners = chunk.attributes.position
   for (let i = 0; i < corners.count; i++) {
@@ -109,7 +113,7 @@ export function impacts(scene) {
   const stones = new T.InstancedMesh(
     chunk,
     new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, flatShading: true }),
-    72
+    debris
   )
   stones.instanceMatrix.setUsage(T.DynamicDrawUsage)
   stones.setColorAt(0, new T.Color())
@@ -148,6 +152,59 @@ export function impacts(scene) {
           float a=smoothstep(.34+.5*state.x,.74+.4*state.x,n*1.05+body*.42)*body;
           vec3 light=mix(vec3(.5,.39,.36),vec3(.085,.1,.17),night)+flash*vec3(.2,.25,.35);
           gl_FragColor=vec4(tint*light*(.72+.5*q.y*body+.35*n),a*state.z);}`,
+    }),
+    3
+  )
+
+  // Burning fuel: white at the heart, orange where it rolls over, black once it has
+  // cooled. Each ball is eaten away by noise from the outside in, never just faded.
+  const fire = () => ({ size: 1, grow: 1, seed: 0, heat: 1, alpha: 1, rise: 1, drag: 3 })
+  // Trails of burning debris have their own share, so they never cut a fireball short.
+  const fires = ring(130, fire),
+    trails = ring(300, fire)
+  const flames = pool(
+    scene,
+    card,
+    430,
+    { at: 3, look: 4, fuel: 2 },
+    new T.ShaderMaterial({
+      uniforms: { night: mood.night, flash: mood.flash },
+      transparent: true,
+      depthWrite: false,
+      blending: T.CustomBlending,
+      blendSrc: T.OneFactor,
+      blendDst: T.OneMinusSrcAlphaFactor,
+      vertexShader: `attribute vec3 at;attribute vec4 look;attribute vec2 fuel;
+        varying vec2 q;varying vec3 state;varying vec2 burn;
+        void main(){
+          q=position.xy*2.;
+          vec3 p=(viewMatrix*vec4(at,1.)).xyz;
+          state=vec3(look.y,look.z,look.w*smoothstep(.7,2.6,-p.z));burn=fuel;
+          float a=look.z*6.283+look.y*.5*(look.z-.5);
+          p.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy*look.x*2.;
+          gl_Position=projectionMatrix*vec4(p,1.);}`,
+      fragmentShader: `${noise}${billow}
+        uniform float night,flash;varying vec2 q;varying vec3 state;varying vec2 burn;
+        void main(){
+          float r=length(q);
+          if(r>1.||state.z<.004)discard;
+          float u=state.x,body=sqrt(1.-r*r);
+          vec2 p=q*1.35+state.y*41.;
+          float slow=billow(p-q*u*.7);
+          // Folding the noise through itself gives the rolling, curled edge of a fireball.
+          float curl=billow(p*1.9+vec2(slow,-slow)*2.1-q*u*.9);
+          float n=slow*.45+curl*.55;
+          float solid=body*1.1+(n-.5)*2.1-.28-u*.78;
+          float a=smoothstep(.0,.3,solid)*state.z;
+          // The surface cools first. Cracks between the folds stay hot the longest.
+          float hot=clamp((body*.62+(.58-curl)*2.1+.3-u*burn.y)*burn.x,0.,1.);
+          vec3 fire=mix(vec3(.3,.012,.0),vec3(1.15,.2,.015),smoothstep(.06,.4,hot));
+          fire=mix(fire,vec3(1.9,.82,.16),smoothstep(.38,.72,hot));
+          fire=mix(fire,vec3(2.9,2.1,1.05),smoothstep(.74,1.,hot));
+          vec3 light=mix(vec3(.5,.42,.4),vec3(.1,.11,.17),night)+flash*vec3(.3,.25,.25);
+          vec3 smoke=mix(vec3(.055),vec3(.3,.28,.28),n*(.55+.45*body))*light;
+          float glow=smoothstep(.02,.3,hot);
+          gl_FragColor=vec4(mix(smoke,fire,glow)*a,a*mix(1.,.72,glow));}`,
     }),
     3
   )
@@ -291,10 +348,65 @@ export function impacts(scene) {
       s.size = size * (0.45 + Math.random())
       s.floor = floor
       s.shade = 0.55 + 0.6 * Math.random()
+      s.burn = 0
       s.color ??= new T.Color()
       s.color.copy(tinge)
     }
   }
+  // `heat` 0 is smoke from the start. `cool` says how fast the fire goes out of it.
+  function blaze(
+    p,
+    n,
+    {
+      size = 1,
+      speed = 3,
+      life = 0.9,
+      heat = 1,
+      cool = 1.7,
+      alpha = 1,
+      rise = 1.4,
+      drag = 3,
+      spread = 0.5,
+      up = 0,
+    } = {},
+    from = fires
+  ) {
+    for (let i = 0; i < n; i++) {
+      const s = from.next()
+      s.span = s.life = life * (0.7 + 0.6 * Math.random())
+      path.randomDirection()
+      s.p.copy(p).addScaledVector(path, size * spread * (0.3 + 0.7 * Math.random()))
+      s.v.copy(path).multiplyScalar(speed * (0.3 + 0.9 * Math.random()))
+      s.v.y += up
+      s.size = size * (0.5 + 0.55 * Math.random())
+      s.grow = s.size * 0.9
+      s.seed = Math.random()
+      Object.assign(s, { heat, cool, alpha, rise, drag })
+    }
+  }
+  // Torn metal. Burning pieces draw their own line of fire and smoke behind them.
+  function shard(p, n, speed, size, floor, burning = 0.6) {
+    for (let i = 0; i < n; i++) {
+      const s = chips.next()
+      s.span = s.life = 1.5 + Math.random() * 1.4
+      path.randomDirection()
+      path.y = Math.abs(path.y) * 0.9 + 0.15
+      s.p.copy(p).addScaledVector(path, size * 2)
+      s.v.copy(path).multiplyScalar(speed * (0.4 + 0.7 * Math.random()))
+      s.r.randomDirection().multiplyScalar(6)
+      s.w.randomDirection().multiplyScalar(6 + 12 * Math.random())
+      s.size = size * (0.35 + 0.9 * Math.random() ** 2)
+      s.floor = floor
+      s.shade = 0.5 + 0.8 * Math.random()
+      s.burn = Math.random() < burning ? 0.5 + Math.random() : 0
+      s.drip = 0
+      s.color ??= new T.Color()
+      s.color.set(0x2b2a31)
+    }
+  }
+  // Later beats of a long explosion.
+  const late = []
+  const after = (delay, run) => late.push({ delay, run })
   function puff(p, n, { size = 1, speed = 4, life = 1, tone = 0xffffff, alpha = 0.5, flat = true } = {}) {
     for (let i = 0; i < n; i++) {
       const s = clouds.next(),
@@ -389,6 +501,82 @@ export function impacts(scene) {
         flat: false,
       })
     },
+    // A machine with fuel on board coming apart. `size` is the reach of the fire in metres.
+    explode(p, size = 1, floor = -1e4) {
+      p = p.clone()
+      flash(p, size * 3.6, 0xffe6bd)
+      blaze(p, 7 + Math.round(size * 3), { size, speed: 3.6 * size, life: 0.75 + 0.14 * size, cool: 1.9 })
+      blaze(p, 4, { size: size * 0.7, speed: 1.2, life: 0.45, heat: 1.5, cool: 1.4, spread: 0.2 })
+      spark(p, 34 + Math.round(size * 14), 15 + size * 5, 0.75, 0xffa44c, { girth: 0.034, floor, lift: 3 })
+      spark(p, 16, 26 + size * 6, 0.34, 0xfff0d0, { girth: 0.022, floor })
+      shard(p, 8 + Math.round(size * 4), 9 + size * 2.4, 0.1 + 0.07 * size, floor)
+      after(0.09, () =>
+        blaze(p, 4 + Math.round(size * 2), {
+          size: size * 0.85,
+          speed: 1.6 * size,
+          life: 1.7,
+          heat: 0.75,
+          cool: 2.6,
+          alpha: 0.8,
+          rise: 2.4,
+        })
+      )
+    },
+    // WARDEN going in. The first burst tears the hull open, then fuel and ammunition
+    // go up piece by piece while a column of smoke climbs out of it.
+    havoc(p, floor = -1e4, cue = () => {}, slab = null) {
+      p = p.clone()
+      const low = floor > -1e3 && p.y - floor < 9
+      const base = low ? p.clone().setY(floor + 1.5) : p
+      const round = (r) =>
+        p
+          .clone()
+          .add(new V((Math.random() - 0.5) * 2 * r, Math.random() * r * 0.6, (Math.random() - 0.5) * 2 * r))
+      cue('wreck', p)
+      flash(p, 26, 0xfff2dc)
+      blaze(p, 15, { size: 9.5, speed: 21, life: 1.9, heat: 0.98, cool: 1.5, rise: 4, drag: 2.3 })
+      blaze(p, 5, { size: 6, speed: 5, life: 0.8, heat: 1.3, cool: 1.6, spread: 0.3 })
+      spark(p, 90, 46, 1.5, 0xffa040, { girth: 0.085, floor, lift: 8 })
+      shard(p, 26, 27, 0.55, floor, 0.85)
+      if (low) {
+        crack(base.clone().setY(floor), 1, slab)
+        puff(base, 20, { size: 4.5, speed: 36, life: 1.7, tone: 0xa08a7c, alpha: 0.3 })
+      }
+      after(0.07, () => flash(p, 19, 0xffc98a))
+      after(0.16, () => {
+        blaze(p, 9, { size: 7.5, speed: 13, life: 1.7, heat: 0.95, cool: 1.6, rise: 7, up: 11 })
+        shard(p, 14, 20, 0.4, floor, 1)
+      })
+      for (const [delay, size, r] of [
+        [0.34, 2.6, 7],
+        [0.52, 2, 9],
+        [0.78, 3.2, 8],
+        [1.08, 1.9, 9],
+        [1.42, 2.7, 6],
+        [1.95, 1.7, 7],
+      ])
+        after(delay, () => {
+          const at = round(r)
+          api.explode(at, size, floor)
+          cue('burst', at)
+        })
+      // The column: fire at its foot, smoke all the way up.
+      for (let i = 0; i < 20; i++)
+        after(0.3 + i * 0.13, () =>
+          blaze(base, 2, {
+            size: 4.4 + i * 0.13,
+            speed: 2.2,
+            life: 2.6,
+            heat: Math.max(0, 1.1 - i * 0.055),
+            cool: 3.2,
+            alpha: 0.88,
+            rise: 7,
+            drag: 0.9,
+            up: 9,
+          })
+        )
+    },
+    blaze,
     splash(p) {
       puff(p, 9, { size: 0.8, speed: 4, life: 0.7, tone: 0xd8f2ff, alpha: 0.42 })
       spark(p, 26, 8, 0.5, 0x8fc4d8, { dir: new V(0, 1, 0), aim: 0.55, girth: 0.02 })
@@ -418,6 +606,7 @@ export function impacts(scene) {
       g.late = k > 0.72
     },
     tick(dt) {
+      for (let i = late.length - 1; i >= 0; i--) if ((late[i].delay -= dt) <= 0) late.splice(i, 1)[0].run()
       let n = 0
       for (const s of sparks.list) {
         if (s.life <= 0) continue
@@ -448,6 +637,25 @@ export function impacts(scene) {
         s.v.y -= 21 * dt
         s.p.addScaledVector(s.v, dt)
         s.r.addScaledVector(s.w, dt)
+        if (s.burn > 0) {
+          s.burn -= dt
+          s.drip -= dt
+          if (s.drip <= 0) {
+            // Big pieces trail long flames, so they need fewer of them.
+            s.drip = 0.022 + s.size * 0.05
+            const k = Math.min(1, s.burn * 1.6)
+            const flame = {
+              size: 0.13 + s.size * 0.75,
+              speed: 0.5,
+              life: 0.4 + s.size * 0.8,
+              heat: 0.45 + 0.4 * k,
+              cool: 2,
+              alpha: 0.3 + 0.45 * k,
+              spread: 0.1,
+            }
+            blaze(s.p, 1, flame, trails)
+          }
+        }
         if (s.p.y < s.floor + s.size * 0.4 && s.v.y < 0) {
           s.p.y = s.floor + s.size * 0.4
           s.v.set(s.v.x * 0.55, s.v.y * -0.3, s.v.z * 0.55)
@@ -488,6 +696,28 @@ export function impacts(scene) {
       puffs.show(n)
 
       n = 0
+      for (const s of trails.list.concat(fires.list)) {
+        if (s.life <= 0) continue
+        s.life -= dt
+        if (s.life <= 0) continue
+        const u = 1 - s.life / s.span
+        s.v.multiplyScalar(Math.exp(-dt * s.drag))
+        s.p.addScaledVector(s.v, dt)
+        s.p.y += dt * s.rise * u
+        const { at, look, fuel } = flames.data
+        at.setXYZ(n, s.p.x, s.p.y, s.p.z)
+        look.setXYZW(
+          n,
+          s.size * Math.min(1, 0.45 + u * 9) + s.grow * (1 - (1 - u) ** 2.4),
+          u,
+          s.seed,
+          s.alpha
+        )
+        fuel.setXY(n++, s.heat, s.cool)
+      }
+      flames.show(n)
+
+      n = 0
       for (const s of breaks.list) {
         if (s.life <= 0) continue
         s.life -= dt
@@ -521,7 +751,9 @@ export function impacts(scene) {
       stars.show(n)
     },
     clear() {
-      for (const { list } of [sparks, chips, clouds, breaks, shots]) for (const s of list) s.life = 0
+      for (const { list } of [sparks, chips, clouds, fires, trails, breaks, shots])
+        for (const s of list) s.life = 0
+      late.length = 0
       warned = 0
       api.tick(0)
     },
@@ -529,10 +761,12 @@ export function impacts(scene) {
     prime(p) {
       api.slam(p, 8, p.y, { radius: 4, box: { lo: [-1e3, 0, -1e3], hi: [1e3, 0, 1e3] } })
       flash(p, 1, 0xffffff)
+      blaze(p, 2)
       api.tick(0.001)
     },
     get busy() {
-      return [streaks.mesh, puffs.mesh, cracks.mesh, stars.mesh, stones].filter((m) => m.visible).length
+      return [streaks.mesh, puffs.mesh, flames.mesh, cracks.mesh, stars.mesh, stones].filter((m) => m.visible)
+        .length
     },
   }
   return api

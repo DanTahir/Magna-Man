@@ -50,6 +50,16 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
     beamAt = new V(),
     v = new V(),
     total
+  let trail = 0
+  const DOWN = new V(0, -1, 0)
+  const under = (p) => ray(boxes, p.clone().setY(p.y + 2), DOWN, 60, 0, hull)
+  const below = (p) => under(p)?.point.y ?? 0
+  // Flat ground to crack where it comes down, if there is any.
+  const slab = (p, floor) => {
+    const box = under(p)?.box
+    if (p.y - floor > 9 || box?.velocity || box?.climb) return null
+    return { radius: 11, box: box ?? { lo: [-1e4, 0, -1e4], hi: [1e4, 0, 1e4] } }
+  }
   const world = (o, fallback) => (o ? o.getWorldPosition(new V()) : fallback.clone())
 
   function start(at) {
@@ -115,8 +125,10 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
       dead++
       if (hearts[i]) hearts[i].visible = false
       if (i < 4) {
-        fx.burst(world(pods[i], ship.position), 0xffb060, 160, 20, 1)
-        fx.impact?.blast(world(pods[i], ship.position), 2.4)
+        const at = world(pods[i], ship.position)
+        fx.burst(at, 0xffb060, 160, 20, 1)
+        if (fx.impact?.explode) fx.impact.explode(at, 2.5, below(at))
+        else fx.impact?.blast(at, 2.4)
         sound('boom', ship.position)
         v.add(new V((i % 2 ? -1 : 1) * 9, -7, 0))
         mode = 'reel'
@@ -137,7 +149,10 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
       } else {
         mode = 'fall'
         clock = 0
+        next = 0.25
         ray3.visible = false
+        fx.impact?.explode?.(ship.localToWorld(new V(0, 1.9, -5.6)), 3)
+        sound('burst', ship.position)
         react('bossdown', {})
       }
     })
@@ -152,20 +167,49 @@ export function warden(scene, model, boxes, fight, fx, sound, react) {
       v.multiplyScalar(1 - 0.3 * dt)
       ship.rotation.z += dt * 0.7
       ship.rotation.x -= dt * 0.25
-      if (Math.random() < 0.6)
-        fx.burst(ship.position.clone().add(new V().randomDirection().multiplyScalar(5)), 0xff8a3a, 26, 9, 0.8)
-      if (Math.random() < dt * 5) sound('boom', ship.position)
+      // It burns all the way down, and something else goes up every half second.
+      const torn = () =>
+        ship.localToWorld(new V((Math.random() - 0.5) * 8, Math.random() * 2, (Math.random() - 0.5) * 9))
+      if (Math.random() < 0.6) fx.burst(torn(), 0xff8a3a, 26, 9, 0.8)
+      trail -= dt
+      if (trail < 0) {
+        trail = 0.05
+        fx.impact?.blaze?.(torn(), 1, {
+          size: 1.7,
+          speed: 1,
+          life: 1.5,
+          heat: 1,
+          cool: 2.4,
+          alpha: 0.85,
+          rise: 3,
+        })
+      }
+      if (clock > next) {
+        next = clock + 0.3 + Math.random() * 0.4
+        const at = torn()
+        fx.impact?.explode?.(at, 1.5 + Math.random())
+        sound('burst', at)
+      }
       if (ship.position.y < 4 || clock > 6) {
-        fx.impact?.blast(ship.position, 4)
+        const at = ship.position.clone(),
+          floor = below(at)
+        if (fx.impact?.havoc) fx.impact.havoc(at, floor, sound, slab(at, floor))
+        else {
+          fx.impact?.blast(at, 4)
+          sound('boom', at)
+        }
         for (let i = 0; i < 6; i++)
           fx.burst(
-            ship.position.clone().add(new V().randomDirection().multiplyScalar(4)),
+            at.clone().add(new V().randomDirection().multiplyScalar(4)),
             [0xffc070, 0xff5a30][i % 2],
-            120,
-            26,
-            1.4
+            140,
+            34,
+            1.8
           )
-        sound('boom', ship.position)
+        // The air itself shoves him, but a beaten boss never costs any health.
+        const away = a.p.clone().sub(at),
+          range = away.length()
+        if (range < 34 && a.hp > 0) a.v.addScaledVector(away.normalize().setY(0.45), 15 * (1 - range / 34))
         stop()
         react('wreck', {})
         return null

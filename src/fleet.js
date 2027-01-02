@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { rides } from './rides.js'
 
 // Street cars share paint, light and trim data in one draw per model and LOD.
 // The clear coat and see-through glazing are reserved for the showroom.
@@ -58,18 +59,19 @@ function trafficMaterial() {
   return mat
 }
 
-export const hubs = [
-  [-1, -1],
-  [-1, 1],
-  [1, -1],
-  [1, 1],
-]
-export function hubTransform(s, end, angle = 0) {
+// Each wheel of a vehicle as [side, axle].
+export const hubs = (ride) => [-1, 1].flatMap((s) => ride.axles.map((_, k) => [s, k]))
+export function hubTransform(ride, s, k, angle = 0) {
   return new T.Matrix4()
     .makeRotationY(s === 1 ? 0 : Math.PI)
     .multiply(new T.Matrix4().makeRotationX(-angle * s))
-    .setPosition(s * 0.884, 0.38, end * 1.465)
+    .scale(new T.Vector3().setScalar(ride.wheel / 0.38))
+    .setPosition(s * ride.track, ride.wheel, -ride.axles[k])
 }
+// Only the two sports cars have see-through glass, open spokes and brakes behind them.
+export const open = (ride) => ride.name === 'Apex' || ride.name === 'Nova'
+// The caliper sits at the back of a front wheel and at the front of a rear one.
+export const caliper = (s, k) => (s > 0 === k > 0 ? Math.PI : 0)
 
 export async function loadFleet() {
   const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/fleet.glb')
@@ -89,8 +91,8 @@ export async function loadFleet() {
     depthWrite: false,
   })
   const metal = trafficMaterial()
-  function display(gt, color) {
-    const name = gt ? 'Nova' : 'Apex'
+  function display(name, color) {
+    const ride = rides.find((r) => r.name === name)
     const car = scene.getObjectByName(name).clone()
     car.traverse((o) => {
       if (!o.isMesh) return
@@ -143,11 +145,10 @@ export async function loadFleet() {
         })
       }
     })
-    for (const [s, end] of hubs) {
-      for (const part of [name + 'Wheel', 'Brake']) {
+    for (const [s, k] of hubs(ride)) {
+      for (const part of open(ride) ? [name + 'Wheel', 'Brake'] : ['DiscWheel']) {
         const obj = scene.getObjectByName(part).clone()
-        obj.applyMatrix4(hubTransform(s, end))
-        if (part === 'Brake' && s === end) obj.rotateX(Math.PI)
+        obj.applyMatrix4(hubTransform(ride, s, k, part === 'Brake' ? caliper(s, k) : 0))
         car.add(obj)
       }
     }
