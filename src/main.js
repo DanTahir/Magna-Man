@@ -20,6 +20,12 @@ import { game } from './play.js'
 import { clamp } from './motion.js'
 import { mood } from './mood.js'
 
+// Every key that somebody may press while holding Ctrl for the shield.
+const GAME_KEYS =
+  'KeyW KeyA KeyS KeyD KeyQ KeyE KeyF KeyC KeyR KeyT KeyP Digit1 Digit2 Digit3 ArrowUp ArrowDown ArrowLeft ArrowRight'.split(
+    ' '
+  )
+
 const $ = (id) => document.getElementById(id)
 const canvas = $('world')
 let state = 'menu',
@@ -85,8 +91,8 @@ async function boot() {
     ['Dash, dodge', 'Q'],
     ['Sword combo, parry', 'E'],
     ['Fire iron dust', 'Left mouse'],
-    ['Iron shield, hold', 'Shift'],
-    ['Sprint, dive in the air', 'V'],
+    ['Iron shield, hold', 'Ctrl'],
+    ['Sprint, dive in the air', 'Shift'],
     ['Ground slam', 'C'],
     ['Day or night, free roam', 'T'],
     ['Race the last trial again', 'R'],
@@ -100,7 +106,10 @@ async function boot() {
   const rumble = (...force) => pad?.rumble(...force)
   const play = game(world, camera, city, models, audio, panel, { hud, store, settings, post, rumble })
   // A chapter list and settings share the pause panel.
-  const options = settingsPanel(settings, () => audio.levels())
+  const options = settingsPanel(settings, () => {
+    audio.levels()
+    if (!settings.fullscreen) leaveScreen()
+  })
   const chapters = document.createElement('div')
   chapters.id = 'chapters'
   ;[...contracts.map(([name]) => name), 'Free roam'].forEach((name, i) => {
@@ -257,6 +266,22 @@ async function boot() {
     $('menu').hidden = $('overlay').hidden = $('audio').hidden = true
     $('hud').hidden = false
     lockPointer()
+    fillScreen()
+  }
+  // No page may cancel Ctrl+W, which would close the tab on anyone who runs behind
+  // the shield. Chrome and Edge hand these keys to a page that fills the screen.
+  async function fillScreen() {
+    if (!settings.fullscreen) return
+    try {
+      if (!document.fullscreenElement)
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+      await navigator.keyboard?.lock?.(GAME_KEYS)
+    } catch {
+      // Refused or unsupported. The question before the tab closes still helps.
+    }
+  }
+  function leaveScreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
   }
   // Raw movement skips the desktop pointer curve where the browser allows it.
   function lockPointer() {
@@ -275,6 +300,7 @@ async function boot() {
     $('menu').hidden = $('audio').hidden = false
     $('overlay').hidden = $('hud').hidden = true
     audio.hush()
+    leaveScreen()
     if (document.pointerLockElement) document.exitPointerLock()
   }
   function panel(mode) {
@@ -374,15 +400,19 @@ async function boot() {
     play.selectFloor('passage')
     k.zip = true
   }
+  const shielding = () => pressed.has('ControlLeft') || pressed.has('ControlRight')
   function movement() {
     const on = (...codes) => Number(codes.some((code) => pressed.has(code)))
     k.x = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft')
     k.z = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown')
-    k.shield = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
-    k.dive = pressed.has('KeyV')
+    k.shield = shielding()
+    k.dive = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
     k.blade = pressed.has('KeyE')
   }
   document.addEventListener('keydown', (e) => {
+    // Ctrl is the shield, so Ctrl+S, Ctrl+D and the like must not reach the browser.
+    if (state === 'play' && e.ctrlKey && (GAME_KEYS.includes(e.code) || e.code === 'Space'))
+      e.preventDefault()
     if (e.repeat) return
     if (state === 'showroom') {
       if (e.code === 'Escape') menuScreen()
@@ -436,6 +466,16 @@ async function boot() {
   document.addEventListener('mouseup', (e) => {
     if (e.button === 0) k.fire = false
     if (e.button === 2) k.swing = false
+  })
+  // Ctrl and the wheel would zoom the page.
+  document.addEventListener('wheel', (e) => state === 'play' && e.ctrlKey && e.preventDefault(), {
+    passive: false,
+  })
+  window.addEventListener('beforeunload', (e) => {
+    if (state === 'play' && shielding()) e.preventDefault()
+  })
+  document.addEventListener('fullscreenchange', () => {
+    if (state === 'play' && settings.fullscreen && !document.fullscreenElement) panel('pause')
   })
   canvas.addEventListener('contextmenu', (e) => e.preventDefault())
   window.addEventListener('blur', () => {

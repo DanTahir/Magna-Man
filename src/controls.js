@@ -11,6 +11,7 @@ export function preferences() {
     music: 0.7,
     effects: 0.9,
     rumble: true,
+    fullscreen: true,
     // Follows the system setting until the player decides otherwise.
     calm: !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
   }
@@ -67,6 +68,7 @@ export function settingsPanel(settings, changed) {
   check('invert', 'Invert vertical look')
   check('assist', 'Camera follows the swing')
   check('rumble', 'Gamepad vibration')
+  check('fullscreen', 'Full screen (protects Ctrl+W)')
   check('calm', 'Less flashing and motion')
   return box
 }

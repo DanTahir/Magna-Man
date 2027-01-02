@@ -29,7 +29,7 @@ export function display() {
   // The markup is shared with the Sculta edition, so additions happen here.
   $('mission').insertAdjacentHTML('beforebegin', '<span id="chapter"></span><br>')
   $('tips').innerHTML =
-    'Hold <kbd>RMB</kbd> to swing &nbsp; · &nbsp; <kbd>W</kbd> <kbd>S</kbd> line &nbsp; · &nbsp; <kbd>F</kbd> zip &nbsp; · &nbsp; <kbd>Q</kbd> dash &nbsp; · &nbsp; <kbd>E</kbd> sword &nbsp; · &nbsp; <kbd>Shift</kbd> shield'
+    'Hold <kbd>RMB</kbd> to swing &nbsp; · &nbsp; <kbd>W</kbd> <kbd>S</kbd> line &nbsp; · &nbsp; <kbd>F</kbd> zip &nbsp; · &nbsp; <kbd>Q</kbd> dash &nbsp; · &nbsp; <kbd>E</kbd> sword &nbsp; · &nbsp; <kbd>Ctrl</kbd> shield'
   const tip = $('tips').innerHTML
   // The iron shield has a bar of its own, right under the one for the suit.
   $('bar').parentElement.insertAdjacentHTML(
